@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/banner.png" alt="AgentGraphExport" width="100%"></p>
+<p align="center"><img src="docs/banner.jpg" alt="AgentGraphExport" width="100%"></p>
 
 **English** · [Türkçe](README.tr.md)
 
