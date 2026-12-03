@@ -1,0 +1,338 @@
+// Copyright (c) 2026 Şamil Öztoprak. Licensed under the MIT License.
+
+#include "AgentGraphExpression.h"
+
+#include "AgentAnimNodeSettings.h"
+
+#include "Animation/AnimationAsset.h"
+#include "AnimGraphNode_Base.h"
+#include "AnimGraphNode_LinkedAnimLayer.h"
+#include "AnimGraphNode_StateMachineBase.h"
+#include "AnimStateNode.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "EdGraphSchema_K2.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_Knot.h"
+#include "K2Node_Select.h"
+#include "K2Node_TransitionRuleGetter.h"
+#include "K2Node_VariableGet.h"
+#include "Kismet/KismetMathLibrary.h"
+
+namespace
+{
+	/** Kismet math operators printed infix; keyed by the function name before the first underscore. */
+	const TCHAR* OperatorFor(const FString& BaseName)
+	{
+		static const TMap<FString, const TCHAR*> Operators = {
+			{ TEXT("BooleanAND"), TEXT("AND") }, { TEXT("BooleanOR"), TEXT("OR") }, { TEXT("BooleanXOR"), TEXT("XOR") },
+			{ TEXT("BooleanNAND"), TEXT("NAND") }, { TEXT("BooleanNOR"), TEXT("NOR") },
+			{ TEXT("Less"), TEXT("<") }, { TEXT("LessEqual"), TEXT("<=") },
+			{ TEXT("Greater"), TEXT(">") }, { TEXT("GreaterEqual"), TEXT(">=") },
+			{ TEXT("EqualEqual"), TEXT("==") }, { TEXT("NotEqual"), TEXT("!=") },
+			{ TEXT("Add"), TEXT("+") }, { TEXT("Subtract"), TEXT("-") },
+			{ TEXT("Multiply"), TEXT("*") }, { TEXT("Divide"), TEXT("/") }, { TEXT("Percent"), TEXT("%") } };
+		const TCHAR* const* Found = Operators.Find(BaseName);
+		return Found ? *Found : nullptr;
+	}
+
+	bool IsKismetMathFunction(const UK2Node_CallFunction* Call)
+	{
+		const UFunction* Function = Call->GetTargetFunction();
+		return Function && Function->GetOwnerClass() == UKismetMathLibrary::StaticClass();
+	}
+
+	int32 CountDataOutputs(const UEdGraphNode* Node)
+	{
+		int32 Count = 0;
+		for (const UEdGraphPin* Pin : Node->Pins)
+		{
+			Count += (Pin && Pin->Direction == EGPD_Output && !FAgentGraphExpression::IsExecPin(Pin) && !Pin->bHidden) ? 1 : 0;
+		}
+		return Count;
+	}
+}
+
+bool FAgentGraphExpression::IsExecPin(const UEdGraphPin* Pin)
+{
+	return Pin && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
+}
+
+namespace
+{
+	/** ".X" style component suffix of a split sub pin, or empty. The sub pin name is the parent name plus a suffix. */
+	FString SubPinSuffix(const UEdGraphPin* Pin)
+	{
+		FString Suffix = Pin->PinName.ToString();
+		Suffix.RemoveFromStart(Pin->ParentPin->PinName.ToString());
+		Suffix.RemoveFromStart(TEXT("_"));
+		return TEXT(".") + Suffix;
+	}
+}
+
+FString FAgentGraphExpression::PinLabel(const UEdGraphPin* Pin)
+{
+	if (Pin && Pin->ParentPin)
+	{
+		return PinLabel(Pin->ParentPin) + SubPinSuffix(Pin);
+	}
+	return Pin ? Pin->GetDisplayName().ToString() : FString();
+}
+
+bool FAgentGraphExpression::IsNoisePin(const UEdGraphPin* Pin)
+{
+	return !Pin || Pin->bHidden || IsExecPin(Pin) || Pin->PinName == UEdGraphSchema_K2::PN_Self
+		|| Pin->PinName == TEXT("WorldContextObject");
+}
+
+FString FAgentGraphExpression::Clamp(const FString& Expression)
+{
+	return Expression.Len() <= MaxExpressionLength ? Expression : Expression.Left(MaxExpressionLength - 3) + TEXT("...");
+}
+
+FString FAgentGraphExpression::NodeTitle(const UEdGraphNode* Node)
+{
+	if (!Node)
+	{
+		return TEXT("?");
+	}
+	FString Title = Node->GetNodeTitle(ENodeTitleType::ListView).ToString();
+	Title.ReplaceInline(TEXT("\r"), TEXT(" "));
+	Title.ReplaceInline(TEXT("\n"), TEXT(" "));
+	return Title.TrimStartAndEnd();
+}
+
+bool FAgentGraphExpression::IsStatement(const UEdGraphNode* Node)
+{
+	if (!Node || Node->IsA<UAnimGraphNode_Base>() || Node->IsA<UK2Node_Knot>())
+	{
+		return false;
+	}
+	for (const UEdGraphPin* Pin : Node->Pins)
+	{
+		if (IsExecPin(Pin))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+FString FAgentGraphExpression::Literal(const UEdGraphPin* Pin)
+{
+	if (!Pin->DefaultValue.IsEmpty())
+	{
+		return Pin->DefaultValue;
+	}
+	if (Pin->DefaultObject)
+	{
+		return Pin->DefaultObject->GetName();
+	}
+	if (!Pin->DefaultTextValue.IsEmpty())
+	{
+		return Pin->DefaultTextValue.ToString();
+	}
+
+	// An empty default means the type's default value; make it explicit.
+	const FName Category = Pin->PinType.PinCategory;
+	if (Category == UEdGraphSchema_K2::PC_Real || Category == UEdGraphSchema_K2::PC_Int
+		|| Category == UEdGraphSchema_K2::PC_Int64 || Category == UEdGraphSchema_K2::PC_Byte)
+	{
+		return TEXT("0");
+	}
+	if (Category == UEdGraphSchema_K2::PC_Boolean)
+	{
+		return TEXT("false");
+	}
+	if (Category == UEdGraphSchema_K2::PC_Name)
+	{
+		return TEXT("None");
+	}
+	if (Category == UEdGraphSchema_K2::PC_String || Category == UEdGraphSchema_K2::PC_Text)
+	{
+		return FString();
+	}
+	if (Category == UEdGraphSchema_K2::PC_Object || Category == UEdGraphSchema_K2::PC_Class
+		|| Category == UEdGraphSchema_K2::PC_Interface || Category == UEdGraphSchema_K2::PC_SoftObject
+		|| Category == UEdGraphSchema_K2::PC_SoftClass)
+	{
+		return TEXT("None");
+	}
+	return Pin->AutogeneratedDefaultValue.IsEmpty() ? FString(TEXT("default")) : Pin->AutogeneratedDefaultValue;
+}
+
+FString FAgentGraphExpression::FromInputPin(const UEdGraphPin* InputPin, int32 Depth) const
+{
+	if (!InputPin)
+	{
+		return TEXT("?");
+	}
+	if (InputPin->LinkedTo.IsEmpty())
+	{
+		return Literal(InputPin);
+	}
+	TArray<FString> Sources;
+	for (const UEdGraphPin* Linked : InputPin->LinkedTo)
+	{
+		Sources.Add(FromOutputPin(Linked, Depth + 1));
+	}
+	return Clamp(FString::Join(Sources, TEXT(" | ")));
+}
+
+FString FAgentGraphExpression::FromOutputPin(const UEdGraphPin* OutputPin, int32 Depth) const
+{
+	const UEdGraphNode* Node = OutputPin ? OutputPin->GetOwningNode() : nullptr;
+	if (!Node)
+	{
+		return TEXT("?");
+	}
+	if (Depth > MaxDepth)
+	{
+		return TEXT("...");
+	}
+	if (OutputPin->ParentPin)
+	{
+		// Split struct output: the value of the whole struct plus the component.
+		return Clamp(FromOutputPin(OutputPin->ParentPin, Depth + 1) + SubPinSuffix(OutputPin));
+	}
+	if (const FString* Cached = Memo.Find(OutputPin))
+	{
+		return *Cached;
+	}
+	const FString Result = Clamp(BuildFromOutputPin(OutputPin, Node, Depth));
+	Memo.Add(OutputPin, Result);
+	return Result;
+}
+
+FString FAgentGraphExpression::BuildFromOutputPin(const UEdGraphPin* OutputPin, const UEdGraphNode* Node, int32 Depth) const
+{
+	if (const UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Node))
+	{
+		return FromInputPin(Knot->GetInputPin(), Depth);
+	}
+	if (NodeIds && IsStatement(Node))
+	{
+		const int32* Id = NodeIds->Find(Node);
+		FString Ref = FString::Printf(TEXT("n%d"), Id ? *Id : -1);
+		return CountDataOutputs(Node) > 1 ? Ref + TEXT(".") + OutputPin->PinName.ToString() : Ref;
+	}
+	if (const UK2Node_VariableGet* Get = Cast<UK2Node_VariableGet>(Node))
+	{
+		const UEdGraphPin* Self = Get->FindPin(UEdGraphSchema_K2::PN_Self);
+		const FString Name = Get->GetVarNameString();
+		return (Self && !Self->LinkedTo.IsEmpty()) ? FromInputPin(Self, Depth) + TEXT(".") + Name : Name;
+	}
+	if (const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
+	{
+		return FromCallFunction(Call, OutputPin, Depth);
+	}
+	if (const UK2Node_Select* Select = Cast<UK2Node_Select>(Node))
+	{
+		return FromSelect(Select, Depth);
+	}
+	if (const UAnimGraphNode_StateMachineBase* Machine = Cast<UAnimGraphNode_StateMachineBase>(Node))
+	{
+		return FString::Printf(TEXT("StateMachine[%s]"), *const_cast<UAnimGraphNode_StateMachineBase*>(Machine)->GetStateMachineName() /* const_cast: engine getter is non-const but read-only */);
+	}
+	if (const UAnimGraphNode_LinkedAnimLayer* Layer = Cast<UAnimGraphNode_LinkedAnimLayer>(Node))
+	{
+		return FString::Printf(TEXT("LinkedAnimLayer[%s](%s)"), *Layer->Node.Layer.ToString(), *Arguments(Node, Depth, true));
+	}
+	if (const UK2Node_TransitionRuleGetter* Getter = Cast<UK2Node_TransitionRuleGetter>(Node))
+	{
+		FString Target;
+		if (Getter->AssociatedAnimAssetPlayerNode)
+		{
+			const UAnimationAsset* Asset = Getter->AssociatedAnimAssetPlayerNode->GetAnimationAsset();
+			Target = Asset ? Asset->GetName() : NodeTitle(Getter->AssociatedAnimAssetPlayerNode);
+		}
+		else if (Getter->AssociatedStateNode)
+		{
+			Target = Getter->AssociatedStateNode->GetStateName();
+		}
+		return FString::Printf(TEXT("%s(%s)"), *NodeTitle(Getter), *Target);
+	}
+	return FromGenericNode(Node, OutputPin, Depth);
+}
+
+FString FAgentGraphExpression::FromCallFunction(const UK2Node_CallFunction* Call, const UEdGraphPin* OutputPin, int32 Depth) const
+{
+	const FString FunctionName = Call->GetFunctionName().ToString();
+	FString BaseName = FunctionName;
+	int32 Underscore;
+	if (FunctionName.FindChar(TEXT('_'), Underscore))
+	{
+		BaseName = FunctionName.Left(Underscore);
+	}
+
+	TArray<FString> Args;
+	for (const UEdGraphPin* Pin : Call->Pins)
+	{
+		if (Pin && Pin->Direction == EGPD_Input && !IsNoisePin(Pin))
+		{
+			Args.Add(FromInputPin(Pin, Depth));
+		}
+	}
+
+	if (IsKismetMathFunction(Call))
+	{
+		if (FunctionName.StartsWith(TEXT("Not_PreBool")) && Args.Num() == 1)
+		{
+			return TEXT("NOT ") + Args[0];
+		}
+		if (const TCHAR* Operator = OperatorFor(BaseName))
+		{
+			return TEXT("(") + FString::Join(Args, *FString::Printf(TEXT(" %s "), Operator)) + TEXT(")");
+		}
+	}
+
+	FString Prefix;
+	const UEdGraphPin* Self = Call->FindPin(UEdGraphSchema_K2::PN_Self);
+	if (Self && !Self->LinkedTo.IsEmpty())
+	{
+		Prefix = FromInputPin(Self, Depth) + TEXT(".");
+	}
+	FString Result = FString::Printf(TEXT("%s%s(%s)"), *Prefix, *FunctionName, *FString::Join(Args, TEXT(", ")));
+	return CountDataOutputs(Call) > 1 ? Result + TEXT(".") + OutputPin->PinName.ToString() : Result;
+}
+
+FString FAgentGraphExpression::FromSelect(const UK2Node_Select* Select, int32 Depth) const
+{
+	TArray<UEdGraphPin*> Options;
+	Select->GetOptionPins(Options);
+	TArray<FString> Parts;
+	for (const UEdGraphPin* Option : Options)
+	{
+		Parts.Add(FString::Printf(TEXT("%s:%s"), *Option->GetDisplayName().ToString(), *FromInputPin(Option, Depth)));
+	}
+	return FString::Printf(TEXT("Select(%s, %s)"), *FromInputPin(Select->GetIndexPin(), Depth), *FString::Join(Parts, TEXT(", ")));
+}
+
+FString FAgentGraphExpression::Arguments(const UEdGraphNode* Node, int32 Depth, bool bNamed) const
+{
+	TArray<FString> Args;
+	for (const UEdGraphPin* Pin : Node->Pins)
+	{
+		if (!Pin || Pin->Direction != EGPD_Input || IsNoisePin(Pin))
+		{
+			continue;
+		}
+		const FString Value = FromInputPin(Pin, Depth);
+		if (Value.IsEmpty())
+		{
+			continue;
+		}
+		Args.Add(bNamed ? FString::Printf(TEXT("%s=%s"), *PinLabel(Pin), *Value) : Value);
+	}
+	return FString::Join(Args, TEXT(", "));
+}
+
+FString FAgentGraphExpression::FromGenericNode(const UEdGraphNode* Node, const UEdGraphPin* OutputPin, int32 Depth) const
+{
+	FString Result = FString::Printf(TEXT("%s(%s)"), *NodeTitle(Node), *Arguments(Node, Depth, true));
+	if (const UAnimGraphNode_Base* AnimNode = Cast<UAnimGraphNode_Base>(Node))
+	{
+		Result += AgentAnimNodeSettings::Describe(AnimNode);
+	}
+	return CountDataOutputs(Node) > 1 ? Result + TEXT(".") + OutputPin->PinName.ToString() : Result;
+}

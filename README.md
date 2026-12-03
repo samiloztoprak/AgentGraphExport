@@ -1,0 +1,141 @@
+# Agent Graph Export
+
+An Unreal Engine editor plugin that exports your assets as a **linked, token-efficient Markdown knowledge base** for AI coding agents such as Claude Code, Codex and Cursor.
+
+It covers Blueprints, Animation Blueprints (including state machines and anim layers), Control Rig / RigVM graphs, and, through a reflection diff, any other asset: Gameplay Cameras rigs, Data Assets and so on.
+
+## Why
+
+AI coding agents read files from disk. Blueprint graphs are not files, so you end up taking screenshots or pasting text by hand. This plugin writes the graphs to disk as small Markdown files and keeps them up to date. The agent then navigates three levels:
+
+1. `_index.md` lists every exported asset.
+2. `_summary.md` gives one asset's overview.
+3. Only the graph file it actually needs.
+
+Nothing is copy-pasted, and the agent reads only what the task requires.
+
+## Features
+
+- **Auto export** on Blueprint compile and on asset save, with path filters.
+- **Readable exec flow and data expressions** instead of raw node dumps.
+- **State machines**: transitions, blend logic and Mermaid diagrams.
+- **Non-pin anim node settings** as `{Settings: ...}`.
+- **Full arrays and structs**, no truncation.
+- **Class-default diffs**: only values that differ from the parent class.
+- **Control Rig / RigVM** graphs.
+- **Any other asset** through a reflection diff against defaults.
+- Optional **JSON** next to the Markdown.
+
+## Output layout
+
+```
+AgentExport/
+  _index.md                      all assets, with links
+  Assets/
+    <Class>/
+      <Name>/
+        _summary.md              overview, class defaults, links to graphs
+        graphs/                  one file per graph (event graph, functions, ...)
+        statemachines/           state machines with Mermaid diagrams
+        data/                    other data, e.g. rigvm_unresolved_links.md
+```
+
+The default location is `<Project>/AgentExport`. You can change it in the settings.
+
+### Sample (hand-written, illustrative)
+
+`AgentExport/_index.md`
+
+```markdown
+# Agent export index
+| Asset | Class | Summary |
+|---|---|---|
+| BP_Door | Blueprint | [summary](Assets/Blueprint/BP_Door/_summary.md) |
+| ABP_Hero | AnimBlueprint | [summary](Assets/AnimBlueprint/ABP_Hero/_summary.md) |
+```
+
+`Assets/Blueprint/BP_Door/graphs/EventGraph.md`
+
+```markdown
+# BP_Door / EventGraph
+## Event Interact (n1)
+1. Branch (n2) if `bLocked`
+   - true: PlaySound(`LockedSound`)
+   - false: Timeline Open (n3) -> SetRelativeRotation(`DoorMesh`, Lerp(`ClosedRot`, `OpenRot`, Alpha))
+```
+
+`Assets/AnimBlueprint/ABP_Hero/statemachines/Locomotion.md`
+
+```markdown
+# ABP_Hero / Locomotion
+```mermaid
+stateDiagram-v2
+  Idle --> Walk : Speed > 5
+  Walk --> Idle : Speed <= 5
+```
+Idle -> Walk: blend 0.2s, `{Settings: BlendProfile=None}`
+```
+
+The exact format differs in detail. Run the plugin on your project to see it.
+
+## Installation
+
+1. Clone this repository into your project's `Plugins` folder:
+   ```
+   cd <YourProject>/Plugins
+   git clone https://github.com/samiloztoprak/AgentGraphExport.git
+   ```
+2. Regenerate the project files and build the editor. The plugin is a C++ editor module, so a C++ project is required.
+3. Enable **Agent Graph Export** in the Plugins window if it is not enabled already, then restart the editor.
+
+Tested with **Unreal Engine 5.7** on Windows. Other versions and platforms are untested. The plugin depends on the engine's `RigVM` plugin.
+
+## Usage
+
+- **Content Browser**: right-click an asset and choose **Export for AI Agents**.
+- **Editor toolbar**: use the **Export for AI Agents** button in the Blueprint and Animation Blueprint editors.
+- **Auto export**: runs on its own when a Blueprint compiles or an asset is saved (see settings).
+
+## Settings
+
+**Edit > Editor Preferences > Plugins > Agent Graph Export**. These are per-user settings.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Output Directory | empty | Export root. Empty means `<Project>/AgentExport`. |
+| Write Json | off | Also write `asset.json` next to the Markdown. It duplicates the Markdown and costs tokens if read. |
+| Auto Export On Compile | on | Export Blueprints (including Anim and Control Rig) every time they compile. |
+| Auto Export On Save | on | Export every other asset type whenever it is saved. |
+| Auto Export Path Filters | empty | Only packages starting with one of these prefixes are auto-exported. Empty means all of `/Game/`. |
+| Show Notification | on | Show a short toast after an automatic export. |
+
+Filter entries are trimmed. A leading `/All` is ignored, a leading `/` is added if missing, and a `/Content/` prefix is treated as `/Game/`. Matching is case-insensitive. Example: `/Game/Characters/`. Skipped assets are logged at Verbose level in `LogAgentAutoExport`.
+
+## Tips for agents
+
+Tell your agent where the exports live, in whatever instruction file it reads:
+
+- Claude Code: `CLAUDE.md`
+- Codex: `AGENTS.md`
+- Cursor: a rule in `.cursor/rules/`
+
+```
+Unreal asset exports live in AgentExport/. Open AgentExport/_index.md first, then the asset's _summary.md, then only the graph files you need.
+```
+
+You may also want to add `AgentExport/` to your `.gitignore` if you do not want the exports under version control.
+
+## Known limitations
+
+- Auto export on compile binds only to Blueprints that were opened in the editor during the current session.
+- For RigVM, the exec order of Sequence aggregate pins may not resolve. Unresolved links are listed in `data/rigvm_unresolved_links.md`.
+- Tested only on Windows with UE 5.7.
+- The exports are read-only documentation. Nothing is imported back into Unreal.
+
+## AI assistance
+
+The code was written with AI assistance (Claude) under the author's direction.
+
+## License
+
+[MIT](LICENSE). Copyright (c) 2026 Şamil Öztoprak.

@@ -1,0 +1,7 @@
+Binaries/
+Intermediate/
+*.sln
+.vs/
+.idea/
+Saved/
+DerivedDataCache/

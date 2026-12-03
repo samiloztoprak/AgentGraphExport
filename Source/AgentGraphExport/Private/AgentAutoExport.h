@@ -1,0 +1,50 @@
+// Copyright (c) 2026 Şamil Öztoprak. Licensed under the MIT License.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Containers/Ticker.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+class IAssetEditorInstance;
+class UBlueprint;
+class UPackage;
+
+/** Export of one asset, shared by the menu action and the automatic exports. */
+namespace AgentExportAction
+{
+	/** Blueprints get the graph export, every other asset the generic reflection export. True on success. */
+	bool ExportAsset(UObject* Asset);
+
+	/** Short toast "AI export: <Name>" (no sound), if enabled in the settings. */
+	void ShowExportToast(const FString& AssetName);
+}
+
+/**
+ * Exports automatically: Blueprints when they compile (hooked when their editor opens), all other assets when
+ * their package is saved. Only packages that pass the settings path filter are exported.
+ */
+class FAgentAutoExport
+{
+public:
+	void Startup();
+	void Shutdown();
+
+private:
+	void OnAssetOpened(UObject* Asset, IAssetEditorInstance* Instance);
+	void OnBlueprintCompiled(UBlueprint* Blueprint);
+	void OnPackageSaved(const FString& Filename, UPackage* Package, FObjectPostSaveContext Context);
+	void Enqueue(const TWeakObjectPtr<UObject>& Asset);
+	bool Tick(float DeltaTime);
+
+	static bool PassesFilter(const FString& PackageName);
+	static bool IsExportAllowedNow();
+
+	TMap<TWeakObjectPtr<UBlueprint>, FDelegateHandle> BoundBlueprints;
+	TArray<TWeakObjectPtr<UObject>> PendingAssets;
+	TArray<TWeakObjectPtr<UPackage>> PendingPackages;
+	FTSTicker::FDelegateHandle TickHandle;
+	FDelegateHandle OpenedHandle;
+	FDelegateHandle SavedHandle;
+};

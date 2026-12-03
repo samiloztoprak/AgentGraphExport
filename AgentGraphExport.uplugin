@@ -1,0 +1,26 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "Agent Graph Export",
+	"Description": "Exports Blueprints, Animation Blueprints, Control Rig graphs and other assets as linked, token-efficient Markdown for AI coding agents (Claude Code, Codex, Cursor and others). Editor only.",
+	"Category": "Editor",
+	"CreatedBy": "Şamil Öztoprak",
+	"CreatedByURL": "https://github.com/samiloztoprak",
+	"DocsURL": "https://github.com/samiloztoprak/AgentGraphExport",
+	"SupportURL": "https://github.com/samiloztoprak/AgentGraphExport/issues",
+	"EngineVersion": "5.7.0",
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "AgentGraphExport",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
+		}
+	],
+	"Plugins": [
+		{ "Name": "RigVM", "Enabled": true }
+	]
+}
