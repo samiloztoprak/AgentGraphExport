@@ -1,8 +1,16 @@
 <p align="center"><img src="docs/banner.jpg" alt="AgentGraphExport" width="100%"></p>
 
+<p align="center">
+  <img src="https://img.shields.io/badge/Unreal%20Engine-5.7-0E1128?logo=unrealengine&logoColor=white" alt="Unreal Engine 5.7">
+  <img src="https://img.shields.io/badge/Platform-Win64-C88D4C" alt="Win64">
+  <img src="https://img.shields.io/badge/License-MIT-252628" alt="MIT">
+</p>
+
 [English](README.md) · **Türkçe**
 
 # Agent Graph Export
+
+> **Unreal Engine 5.7 (Win64) için geliştirildi ve derlendi.** Diğer motor sürümleri test edilmedi.
 
 Unreal Engine için bir editör eklentisi. Varlıklarınızı, Claude Code, Codex ve Cursor gibi yapay zeka kodlama ajanları için **birbirine bağlı, token açısından verimli bir Markdown bilgi tabanı** olarak dışa aktarır.
 

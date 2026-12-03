@@ -1,8 +1,16 @@
 <p align="center"><img src="docs/banner.jpg" alt="AgentGraphExport" width="100%"></p>
 
+<p align="center">
+  <img src="https://img.shields.io/badge/Unreal%20Engine-5.7-0E1128?logo=unrealengine&logoColor=white" alt="Unreal Engine 5.7">
+  <img src="https://img.shields.io/badge/Platform-Win64-C88D4C" alt="Win64">
+  <img src="https://img.shields.io/badge/License-MIT-252628" alt="MIT">
+</p>
+
 **English** · [Türkçe](README.tr.md)
 
 # Agent Graph Export
+
+> **Built and compiled for Unreal Engine 5.7 (Win64).** Other engine versions are untested.
 
 An Unreal Engine editor plugin that exports your assets as a **linked, token-efficient Markdown knowledge base** for AI coding agents such as Claude Code, Codex and Cursor.
 
