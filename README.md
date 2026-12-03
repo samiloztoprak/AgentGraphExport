@@ -6,6 +6,16 @@ An Unreal Engine editor plugin that exports your assets as a **linked, token-eff
 
 It covers Blueprints, Animation Blueprints (including state machines and anim layers), Control Rig / RigVM graphs, and, through a reflection diff, any other asset: Gameplay Cameras rigs, Data Assets and so on.
 
+## Install with an AI agent
+
+Tell your coding agent (Claude Code, Codex, Cursor and others):
+
+> Read https://raw.githubusercontent.com/samiloztoprak/AgentGraphExport/main/AGENT_SETUP.md and follow it to install AgentGraphExport in this Unreal project.
+
+The agent clones the plugin, enables it in your `.uproject`, builds the editor, and adds a short note to your project instructions (`CLAUDE.md`, `AGENTS.md` or a Cursor rule). It asks before anything risky. Manual steps are in [Installation](#installation) below.
+
+[AGENT_GUIDE.md](AGENT_GUIDE.md) explains to an agent how to read the exported files (syntax, what absence means, pitfalls). Both files are written for agents and are in English.
+
 ## Why
 
 AI coding agents read files from disk. Blueprint graphs are not files, so you end up taking screenshots or pasting text by hand. This plugin writes the graphs to disk as small Markdown files and keeps them up to date. The agent then navigates three levels:
@@ -50,35 +60,44 @@ The default location is `<Project>/AgentExport`. You can change it in the settin
 
 ```markdown
 # Agent export index
-| Asset | Class | Summary |
-|---|---|---|
-| BP_Door | Blueprint | [summary](Assets/Blueprint/BP_Door/_summary.md) |
-| ABP_Hero | AnimBlueprint | [summary](Assets/AnimBlueprint/ABP_Hero/_summary.md) |
+Open an entry's _summary.md first; it links to every graph and state machine.
+## AnimBlueprint
+- [ABP_Hero](Assets/AnimBlueprint/ABP_Hero/_summary.md) · AnimBlueprint · /Game/Characters/ABP_Hero · 2026-12-03 14:05 · vars 2, graphs 1, nodes 9
+## Blueprint
+- [BP_Door](Assets/Blueprint/BP_Door/_summary.md) · Blueprint · /Game/Props/BP_Door · 2026-12-03 14:02 · vars 3, graphs 1, nodes 6
 ```
 
-`Assets/Blueprint/BP_Door/graphs/EventGraph.md`
+`Assets/Blueprint/BP_Door/graphs/EventGraph.md` (node ids are local to the file)
 
 ```markdown
-# BP_Door / EventGraph
-## Event Interact (n1)
-1. Branch (n2) if `bLocked`
-   - true: PlaySound(`LockedSound`)
-   - false: Timeline Open (n3) -> SetRelativeRotation(`DoorMesh`, Lerp(`ClosedRot`, `OpenRot`, Alpha))
+# EventGraph: EventGraph
+- n1 Event Interact | | then->n2
+- n2 Branch | Condition=bLocked | then->n3 else->n4
+- n3 Play Sound 2D | Sound=LockedSound |
+- n4 Timeline Open | | Update->n5
+- n5 Set Relative Rotation | Target=DoorMesh, NewRotation=Lerp(ClosedRot, OpenRot, n4.Alpha) |
 ```
 
 `Assets/AnimBlueprint/ABP_Hero/statemachines/Locomotion.md`
 
 ````markdown
-# ABP_Hero / Locomotion
+# StateMachine: Locomotion (entry: Idle)
+- State Idle: plays [Idle_Anim] pose = Idle_Anim
+- State Walk: plays [Walk_Anim] pose = Walk_Anim
+- Idle -> Walk when (Speed > 5) (priority 1; standard blend 0.20s Cubic)
+- Walk -> Idle when (Speed <= 5) (priority 1; standard blend 0.20s Cubic)
+## Diagram
 ```mermaid
 stateDiagram-v2
-  Idle --> Walk : Speed > 5
-  Walk --> Idle : Speed <= 5
+    state "Idle" as s0
+    state "Walk" as s1
+    [*] --> s0
+    s0 --> s1: (Speed > 5)
+    s1 --> s0: (Speed <= 5)
 ```
-Idle -> Walk: blend 0.2s, `{Settings: BlendProfile=None}`
 ````
 
-The exact format differs in detail. Run the plugin on your project to see it.
+The samples are shortened and hand-written. Real output has more detail. See [AGENT_GUIDE.md](AGENT_GUIDE.md) for the exact syntax.
 
 ## Installation
 

@@ -6,6 +6,16 @@ Unreal Engine için bir editör eklentisi. Varlıklarınızı, Claude Code, Code
 
 Şunları kapsar: Blueprint'ler, Animation Blueprint'ler (state machine'ler ve anim layer'lar dahil), Control Rig / RigVM graph'ları ve reflection farkı (diff) yoluyla diğer tüm varlıklar. Örneğin Gameplay Cameras rig'leri ve Data Asset'ler.
 
+## Yapay zeka ajanıyla kurulum
+
+Kodlama ajanınıza (Claude Code, Codex, Cursor ve diğerleri) şunu söyleyin:
+
+> Read https://raw.githubusercontent.com/samiloztoprak/AgentGraphExport/main/AGENT_SETUP.md and follow it to install AgentGraphExport in this Unreal project.
+
+Ajan eklentiyi klonlar, `.uproject` dosyanızda etkinleştirir, editörü derler ve proje talimatlarınıza (`CLAUDE.md`, `AGENTS.md` veya bir Cursor kuralı) kısa bir not ekler. Riskli bir şeyden önce size sorar. Elle kurulum adımları aşağıdaki [Kurulum](#kurulum) bölümündedir.
+
+[AGENT_GUIDE.md](AGENT_GUIDE.md), dışa aktarılan dosyaların bir ajan tarafından nasıl okunacağını anlatır (sözdizimi, eksik değerin anlamı, tuzaklar). `AGENT_SETUP.md` ve `AGENT_GUIDE.md` ajanlar için yazılmıştır ve İngilizcedir. Ajanlar İngilizceyi en iyi okur, bu yüzden çevirmedik.
+
 ## Neden
 
 Yapay zeka kodlama ajanları dosyaları diskten okur. Blueprint graph'ları dosya değildir. Bu yüzden ekran görüntüsü almak ya da metni elle yapıştırmak zorunda kalırsınız. Bu eklenti graph'ları küçük Markdown dosyaları olarak diske yazar ve güncel tutar. Ajan üç seviyede ilerler:
@@ -58,35 +68,44 @@ Dosyaların anlamı:
 
 ```markdown
 # Agent export index
-| Asset | Class | Summary |
-|---|---|---|
-| BP_Door | Blueprint | [summary](Assets/Blueprint/BP_Door/_summary.md) |
-| ABP_Hero | AnimBlueprint | [summary](Assets/AnimBlueprint/ABP_Hero/_summary.md) |
+Open an entry's _summary.md first; it links to every graph and state machine.
+## AnimBlueprint
+- [ABP_Hero](Assets/AnimBlueprint/ABP_Hero/_summary.md) · AnimBlueprint · /Game/Characters/ABP_Hero · 2026-12-03 14:05 · vars 2, graphs 1, nodes 9
+## Blueprint
+- [BP_Door](Assets/Blueprint/BP_Door/_summary.md) · Blueprint · /Game/Props/BP_Door · 2026-12-03 14:02 · vars 3, graphs 1, nodes 6
 ```
 
 `Assets/Blueprint/BP_Door/graphs/EventGraph.md`
 
 ```markdown
-# BP_Door / EventGraph
-## Event Interact (n1)
-1. Branch (n2) if `bLocked`
-   - true: PlaySound(`LockedSound`)
-   - false: Timeline Open (n3) -> SetRelativeRotation(`DoorMesh`, Lerp(`ClosedRot`, `OpenRot`, Alpha))
+# EventGraph: EventGraph
+- n1 Event Interact | | then->n2
+- n2 Branch | Condition=bLocked | then->n3 else->n4
+- n3 Play Sound 2D | Sound=LockedSound |
+- n4 Timeline Open | | Update->n5
+- n5 Set Relative Rotation | Target=DoorMesh, NewRotation=Lerp(ClosedRot, OpenRot, n4.Alpha) |
 ```
 
 `Assets/AnimBlueprint/ABP_Hero/statemachines/Locomotion.md`
 
 ````markdown
-# ABP_Hero / Locomotion
+# StateMachine: Locomotion (entry: Idle)
+- State Idle: plays [Idle_Anim] pose = Idle_Anim
+- State Walk: plays [Walk_Anim] pose = Walk_Anim
+- Idle -> Walk when (Speed > 5) (priority 1; standard blend 0.20s Cubic)
+- Walk -> Idle when (Speed <= 5) (priority 1; standard blend 0.20s Cubic)
+## Diagram
 ```mermaid
 stateDiagram-v2
-  Idle --> Walk : Speed > 5
-  Walk --> Idle : Speed <= 5
+    state "Idle" as s0
+    state "Walk" as s1
+    [*] --> s0
+    s0 --> s1: (Speed > 5)
+    s1 --> s0: (Speed <= 5)
 ```
-Idle -> Walk: blend 0.2s, `{Settings: BlendProfile=None}`
 ````
 
-Gerçek biçim ayrıntılarda farklı olabilir. Görmek için eklentiyi kendi projenizde çalıştırın.
+Örnekler kısaltılmış ve elle yazılmıştır. Gerçek çıktı daha ayrıntılıdır. Tam sözdizimi için [AGENT_GUIDE.md](AGENT_GUIDE.md) dosyasına bakın.
 
 ## Kurulum
 
