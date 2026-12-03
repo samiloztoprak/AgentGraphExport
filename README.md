@@ -1,3 +1,5 @@
+**English** · [Türkçe](README.tr.md)
+
 # Agent Graph Export
 
 An Unreal Engine editor plugin that exports your assets as a **linked, token-efficient Markdown knowledge base** for AI coding agents such as Claude Code, Codex and Cursor.
@@ -66,7 +68,7 @@ The default location is `<Project>/AgentExport`. You can change it in the settin
 
 `Assets/AnimBlueprint/ABP_Hero/statemachines/Locomotion.md`
 
-```markdown
+````markdown
 # ABP_Hero / Locomotion
 ```mermaid
 stateDiagram-v2
@@ -74,7 +76,7 @@ stateDiagram-v2
   Walk --> Idle : Speed <= 5
 ```
 Idle -> Walk: blend 0.2s, `{Settings: BlendProfile=None}`
-```
+````
 
 The exact format differs in detail. Run the plugin on your project to see it.
 

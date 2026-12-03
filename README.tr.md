@@ -1,0 +1,151 @@
+[English](README.md) · **Türkçe**
+
+# Agent Graph Export
+
+Unreal Engine için bir editör eklentisi. Varlıklarınızı, Claude Code, Codex ve Cursor gibi yapay zeka kodlama ajanları için **birbirine bağlı, token açısından verimli bir Markdown bilgi tabanı** olarak dışa aktarır.
+
+Şunları kapsar: Blueprint'ler, Animation Blueprint'ler (state machine'ler ve anim layer'lar dahil), Control Rig / RigVM graph'ları ve reflection farkı (diff) yoluyla diğer tüm varlıklar. Örneğin Gameplay Cameras rig'leri ve Data Asset'ler.
+
+## Neden
+
+Yapay zeka kodlama ajanları dosyaları diskten okur. Blueprint graph'ları dosya değildir. Bu yüzden ekran görüntüsü almak ya da metni elle yapıştırmak zorunda kalırsınız. Bu eklenti graph'ları küçük Markdown dosyaları olarak diske yazar ve güncel tutar. Ajan üç seviyede ilerler:
+
+1. `_index.md` dışa aktarılan tüm varlıkları listeler.
+2. `_summary.md` tek bir varlığın özetini verir.
+3. Son olarak yalnızca gerçekten ihtiyaç duyulan graph dosyası okunur.
+
+Hiçbir şey kopyalanıp yapıştırılmaz. Ajan yalnızca görevin gerektirdiğini okur.
+
+## Özellikler
+
+- Blueprint derlendiğinde ve varlık kaydedildiğinde **otomatik dışa aktarma**. Yol filtreleri de var.
+- Ham node dökümü yerine **okunabilir exec akışı ve veri ifadeleri**.
+- **State machine'ler**: geçişler, blend mantığı ve Mermaid diyagramları.
+- Pin olmayan anim node ayarları `{Settings: ...}` biçiminde.
+- **Tam diziler ve struct'lar**, kısaltma yok.
+- **Class default farkları**: yalnızca üst sınıftan farklı olan değerler.
+- **Control Rig / RigVM** graph'ları.
+- Varsayılanlarla reflection farkı alınarak **diğer tüm varlıklar**.
+- Markdown'ın yanında isteğe bağlı **JSON**.
+
+## Çıktı düzeni
+
+```
+AgentExport/
+  _index.md                      all assets, with links
+  Assets/
+    <Class>/
+      <Name>/
+        _summary.md              overview, class defaults, links to graphs
+        graphs/                  one file per graph (event graph, functions, ...)
+        statemachines/           state machines with Mermaid diagrams
+        data/                    other data, e.g. rigvm_unresolved_links.md
+```
+
+Varsayılan konum `<Project>/AgentExport` klasörüdür. Ayarlardan değiştirebilirsiniz.
+
+Dosyaların anlamı:
+
+- `_index.md`: tüm varlıklar, bağlantılarıyla.
+- `_summary.md`: genel bakış, class default'ları, graph'lara bağlantılar.
+- `graphs/`: her graph için bir dosya (event graph, fonksiyonlar vb.).
+- `statemachines/`: Mermaid diyagramlı state machine'ler.
+- `data/`: diğer veriler, örneğin `rigvm_unresolved_links.md`.
+
+### Örnek (elle yazılmış, açıklayıcı)
+
+`AgentExport/_index.md`
+
+```markdown
+# Agent export index
+| Asset | Class | Summary |
+|---|---|---|
+| BP_Door | Blueprint | [summary](Assets/Blueprint/BP_Door/_summary.md) |
+| ABP_Hero | AnimBlueprint | [summary](Assets/AnimBlueprint/ABP_Hero/_summary.md) |
+```
+
+`Assets/Blueprint/BP_Door/graphs/EventGraph.md`
+
+```markdown
+# BP_Door / EventGraph
+## Event Interact (n1)
+1. Branch (n2) if `bLocked`
+   - true: PlaySound(`LockedSound`)
+   - false: Timeline Open (n3) -> SetRelativeRotation(`DoorMesh`, Lerp(`ClosedRot`, `OpenRot`, Alpha))
+```
+
+`Assets/AnimBlueprint/ABP_Hero/statemachines/Locomotion.md`
+
+````markdown
+# ABP_Hero / Locomotion
+```mermaid
+stateDiagram-v2
+  Idle --> Walk : Speed > 5
+  Walk --> Idle : Speed <= 5
+```
+Idle -> Walk: blend 0.2s, `{Settings: BlendProfile=None}`
+````
+
+Gerçek biçim ayrıntılarda farklı olabilir. Görmek için eklentiyi kendi projenizde çalıştırın.
+
+## Kurulum
+
+1. Bu depoyu projenizin `Plugins` klasörüne klonlayın:
+   ```
+   cd <YourProject>/Plugins
+   git clone https://github.com/samiloztoprak/AgentGraphExport.git
+   ```
+2. Proje dosyalarını yeniden oluşturun ve editörü derleyin. Eklenti bir C++ editör modülüdür. Bu yüzden C++ projesi gerekir.
+3. Etkin değilse, Plugins penceresinde **Agent Graph Export** eklentisini etkinleştirin ve editörü yeniden başlatın.
+
+**Unreal Engine 5.7** ve Windows ile test edildi. Diğer sürümler ve platformlar test edilmedi. Eklenti, motorun `RigVM` eklentisine bağlıdır.
+
+## Kullanım
+
+- **Content Browser**: bir varlığa sağ tıklayın ve **Export for AI Agents** seçeneğini seçin.
+- **Editör araç çubuğu**: Blueprint ve Animation Blueprint editörlerindeki **Export for AI Agents** düğmesini kullanın.
+- **Otomatik dışa aktarma**: Blueprint derlendiğinde ya da bir varlık kaydedildiğinde kendiliğinden çalışır (ayarlara bakın).
+
+## Ayarlar
+
+**Edit > Editor Preferences > Plugins > Agent Graph Export**. Bunlar kullanıcıya özel ayarlardır.
+
+| Ayar | Varsayılan | Anlamı |
+|---|---|---|
+| Output Directory | boş | Dışa aktarma kökü. Boşsa `<Project>/AgentExport` kullanılır. |
+| Write Json | kapalı | Markdown'ın yanına `asset.json` da yazar. Markdown'ın kopyasıdır, okunursa token harcar. |
+| Auto Export On Compile | açık | Blueprint'leri (Anim ve Control Rig dahil) her derlendiklerinde dışa aktarır. |
+| Auto Export On Save | açık | Diğer tüm varlık türlerini her kaydedildiklerinde dışa aktarır. |
+| Auto Export Path Filters | boş | Yalnızca adı bu öneklerden biriyle başlayan paketler otomatik dışa aktarılır. Boşsa `/Game/` altındaki her şey aktarılır. |
+| Show Notification | açık | Otomatik dışa aktarmadan sonra kısa bir bildirim gösterir. |
+
+Filtre girdileri baştaki ve sondaki boşluklardan arındırılır. Baştaki `/All` yok sayılır, başta `/` yoksa eklenir ve `/Content/` öneki `/Game/` olarak ele alınır. Eşleştirme büyük/küçük harfe duyarlı değildir. Örnek: `/Game/Characters/`. Filtreye takılan varlıklar `LogAgentAutoExport` içinde Verbose düzeyinde günlüğe yazılır.
+
+## Ajanlar için ipuçları
+
+Ajanınıza dışa aktarılan dosyaların nerede olduğunu, okuduğu talimat dosyasında söyleyin:
+
+- Claude Code: `CLAUDE.md`
+- Codex: `AGENTS.md`
+- Cursor: `.cursor/rules/` altında bir kural
+
+```
+Unreal asset exports live in AgentExport/. Open AgentExport/_index.md first, then the asset's _summary.md, then only the graph files you need.
+```
+
+Dışa aktarılan dosyaların sürüm kontrolünde olmasını istemiyorsanız `AgentExport/` klasörünü `.gitignore` dosyanıza da ekleyebilirsiniz.
+
+## Bilinen sınırlamalar
+
+- Derleme sırasında otomatik dışa aktarma yalnızca o oturumda editörde açılmış Blueprint'lere bağlanır.
+- RigVM'de Sequence aggregate pin'lerinin exec sırası çözülemeyebilir. Çözülemeyen bağlantılar `data/rigvm_unresolved_links.md` dosyasında listelenir.
+- Yalnızca Windows ve UE 5.7 ile test edildi.
+- Dışa aktarılanlar salt okunur dokümantasyondur. Unreal'a geri aktarılan bir şey yoktur.
+
+## Yapay zeka desteği
+
+Kod, yazarın yönlendirmesiyle yapay zeka desteği (Claude) kullanılarak yazıldı.
+
+## Lisans
+
+[MIT](LICENSE). Telif hakkı (c) 2026 Şamil Öztoprak.
