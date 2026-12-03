@@ -10,6 +10,9 @@ Plugin repository: https://github.com/samiloztoprak/AgentGraphExport
 - Stay inside the user's project folder. Do not modify the engine installation.
 - Show the user a diff or summary for every file you edit.
 - If anything below says "ask the user", stop and wait for the answer.
+- A user instruction that explicitly names a deletion (for example "migrate from ClaudeGraphExport" or "uninstall AgentGraphExport") counts as asking for that deletion. Still tell the user what will be deleted.
+- Step 1 must pass before any modifying step. Until then you may only read.
+- If you run as a subagent and cannot ask the user directly, use the "Stop and report" template at the end.
 
 ## 1. Preconditions
 
@@ -20,27 +23,45 @@ Plugin repository: https://github.com/samiloztoprak/AgentGraphExport
    - It is `"5.7"` (or `"5.7.x"`): good. The plugin is tested on 5.7.
    - Any other version, or a GUID or path for a custom engine build: tell the user the plugin is tested only on Unreal Engine 5.7 and other versions are untested. Ask whether to continue.
 3. Check that the plugin needs a C++ toolchain. The project must be buildable from source, so Visual Studio with the "Game development with C++" workload (Windows) or the matching toolchain must be installed. If the project has no `Source/` folder it is Blueprint-only: the plugin will still compile, since the engine builds it, but tell the user that a C++ toolchain is required.
-4. Check that the Unreal Editor is not running for this project.
-   - Windows: `Get-Process UnrealEditor -ErrorAction SilentlyContinue`. macOS/Linux: `pgrep -f UnrealEditor`.
-   - If it is running, ask the user to close it before you build. Building while the editor is open fails, or is silently ignored by Live Coding.
+4. Check that the Unreal Editor is not running **for this project**. This check must pass before any modifying step (install, `.uproject`, `.gitignore`, instruction files, build).
+   - Windows (PowerShell): `Get-CimInstance Win32_Process -Filter "Name='UnrealEditor.exe'" | Select-Object ProcessId, CommandLine`
+   - macOS/Linux: `ps -ef | grep -i UnrealEditor | grep -v grep`
+   - Match the project: the command line contains the path of this `.uproject`. Ignore editors that have a different project open.
+   - No match: continue.
+   - A match: stop and ask the user to close that editor. Do not kill it yourself. Building while the editor is open fails, or Live Coding hides the change.
+   - Cannot tell which project an editor has open: ask the user.
+5. Look for an old install under the previous name `ClaudeGraphExport`: a folder `<ProjectDir>/Plugins/ClaudeGraphExport` or a `"ClaudeGraphExport"` entry in the `.uproject`. If you find one, do the migration in step 2.
 
 ## 2. Install the plugin
 
 Target folder: `<ProjectDir>/Plugins/AgentGraphExport`, where `<ProjectDir>` is the folder containing the `.uproject`.
 
+### Migration from the old name (only if step 1.5 found one)
+
+The plugin used to be called ClaudeGraphExport. Ask the user before removing it (unless they already asked for the migration). Then:
+
+1. Remove the old plugin folder. If it is tracked by git: `git -C <ProjectDir> rm -r Plugins/ClaudeGraphExport`. Add `-f` only if git refuses because of local changes, and tell the user that `-f` discards uncommitted edits in that folder. If it is untracked, delete the folder after the user confirms.
+2. Delete leftover `Plugins/ClaudeGraphExport/Binaries` and `Plugins/ClaudeGraphExport/Intermediate` if they still exist.
+3. Remove the `"ClaudeGraphExport"` entry from the `.uproject` (follow the editing rules in step 3).
+4. **Keep** the old output folders `ClaudeExport/` and `Source/ClaudeRef/` if they exist. Never delete them. Offer to add `ClaudeExport/` to `.gitignore` (step 4 rules).
+
+### Install
+
 1. If `<ProjectDir>/Plugins/AgentGraphExport` already exists:
    - If it contains `AgentGraphExport.uplugin`, the plugin is already installed. Skip to step 3. Optionally tell the user they can update it with `git -C Plugins/AgentGraphExport pull`.
    - If it exists but is something else, stop and ask the user. Do not touch it.
 2. Otherwise create the `Plugins` folder if needed and install:
-   - If `<ProjectDir>` is inside a git repository (`git -C <ProjectDir> rev-parse --is-inside-work-tree` prints `true`), add the plugin as a submodule from the repository root's perspective, using the path relative to the project folder:
+   - Check whether `<ProjectDir>` is inside a git repository: `git -C <ProjectDir> rev-parse --is-inside-work-tree` prints `true`. The project may be a subfolder of a larger repo. That is fine.
+   - If it is in a repository, ask which to use: **submodule** (default for a solo project) or a plain **clone/copy** (better if the repository is shared with a team or CI that does not init submodules). Submodule command, run from the project folder so the path is relative to it:
      ```
      git -C <ProjectDir> submodule add https://github.com/samiloztoprak/AgentGraphExport Plugins/AgentGraphExport
      ```
-     Tell the user this changes `.gitmodules` and stages the submodule, and that they must commit it. Do not commit for them unless asked.
-   - Otherwise:
+     `.gitmodules` is written at the repository root with paths relative to the repository root, for example `MyGame/Plugins/AgentGraphExport` when the project is in `MyGame/`. Tell the user this stages `.gitmodules` and the submodule, and that they must commit it. Do not commit for them unless asked.
+   - Not in a repository, or the user chose a plain copy:
      ```
      git clone https://github.com/samiloztoprak/AgentGraphExport <ProjectDir>/Plugins/AgentGraphExport
      ```
+     If the user chose a plain copy inside a repository, delete the cloned `.git` folder only after telling them why (otherwise git sees a nested repository).
    - If `git` is not available or the clone fails, report the error. Do not work around it by downloading unverified archives.
 3. Verify that `<ProjectDir>/Plugins/AgentGraphExport/AgentGraphExport.uplugin` exists.
 
@@ -55,11 +76,23 @@ Open the `.uproject`. In the `Plugins` array, check for an entry with `"Name": "
   { "Name": "AgentGraphExport", "Enabled": true }
   ```
 
-Edit the file with a minimal textual change. Keep the existing indentation, line endings, key order and every other entry. Do not re-serialize the whole JSON. Show the user the diff (`git diff` or a before/after of the changed lines).
+Edit the file with a minimal textual change:
+
+- Match the file's indentation exactly (tabs or spaces, as used by the neighbouring entries) and its line endings.
+- The order of entries in `Plugins` does not matter. Append the new entry after the last item and add the comma it needs.
+- Do not re-serialize the whole JSON and do not touch other entries.
+- Show the user the diff (`git diff` or a before/after of the changed lines).
 
 ## 4. Ignore the export folder
 
-The exports are generated files. Unless the user wants them in version control, add `AgentExport/` to `<ProjectDir>/.gitignore` if that file exists and does not already contain the line `AgentExport/`. If the project has no `.gitignore`, ask the user before creating one. Show the change.
+The exports are generated files. Unless the user wants them in version control, add the folder to the right `.gitignore`.
+
+- Use the `.gitignore` of the repository that contains the project (`git -C <ProjectDir> rev-parse --show-toplevel` is its root), or the project folder's own `.gitignore` if one exists there.
+- The pattern is relative to the `.gitignore` file's folder. If the project is the repository root, add `AgentExport/`. If the project is a subfolder `MyGame/` and you edit the root `.gitignore`, add `/MyGame/AgentExport/`. In the project folder's own `.gitignore`, add `/AgentExport/`.
+- Check for the exact line before adding. Do not add a duplicate.
+- If no `.gitignore` exists, ask before creating one.
+- For a migration, offer the same for `ClaudeExport/` (old output folder).
+- Show the change.
 
 ## 5. Build
 
@@ -102,7 +135,9 @@ Notes:
 - If the project is Blueprint-only (no C++ module), the editor target name `<ProjectName>Editor` may not exist. In that case do not invent one. Tell the user to open the project in the editor: Unreal offers to build the missing plugin module on launch. Or ask the user to right-click the `.uproject` and choose "Generate Visual Studio project files", then build from the IDE.
 - If the build output contains "Live Coding" and says it is active or that the build was refused, ask the user to close the editor and run the build again.
 - A successful build ends with `Result: Succeeded` (or exit code 0). On failure, show the first error lines (`error C`, `error :`) to the user and stop. Do not edit the plugin to work around errors without telling the user, and mention that only UE 5.7 is tested.
-- The build can take several minutes. Allow a long timeout.
+- A C++ toolchain is required (Windows: Visual Studio with the MSVC C++ workload). A `.sln` file is not needed. Do not generate one just for this.
+- The build can take several minutes. Run it with a timeout of about 10 minutes, or in the background and poll the log. Do not abort it early.
+- `-WaitMutex` makes the build wait for another running build instead of failing. If it seems stuck, check whether another build or the editor is running.
 
 ## 6. Agent instructions
 
@@ -117,7 +152,8 @@ Target files, in the project root (`<ProjectDir>`):
 | Cursor | `.cursor/rules/agentgraphexport.mdc` | Needs front matter, see below. |
 
 1. Update every file from that table that already exists.
-2. If none of them exists, ask the user which agent they use. If they have no preference, create `AGENTS.md`.
+2. If none of them exists, ask the user which agent they use. If they use Claude Code, create `CLAUDE.md`. If they have no preference, create `AGENTS.md`.
+   - If `CLAUDE.md` exists and only imports `@AGENTS.md`, put the block in `AGENTS.md` only. Do not duplicate it in `CLAUDE.md`.
 3. For each target file:
    - If it already contains `<!-- AgentGraphExport:begin -->`, replace the text between the begin and end markers (inclusive) with the new block. Do not add a second block.
    - Otherwise append the block at the end, after a blank line. Leave all existing content untouched.
@@ -132,11 +168,11 @@ Target files, in the project root (`<ProjectDir>`):
 
 ## 7. Verify
 
-You cannot export from the editor yourself. Ask the user to:
+You cannot export from the editor yourself. After a successful build, ask the user to:
 
-1. Open the project in the Unreal Editor and, if asked, accept the plugin build.
-2. Confirm that **Edit > Editor Preferences > Plugins > Agent Graph Export** exists.
-3. Right-click any Blueprint in the Content Browser and choose **Export for AI Agents**.
+1. Open the project in the Unreal Editor normally. No "modules are missing, rebuild?" prompt should appear, because you built them. If it appears, the build did not cover this project: report it.
+2. Check the Output Log for the plugin or module loading (filter `AgentGraphExport`), and that **Edit > Editor Preferences > Plugins > Agent Graph Export** exists.
+3. Right-click any Blueprint in the Content Browser. The context menu shows **Export for AI Agents**. Click it.
 
 Then check that `<ProjectDir>/AgentExport/_index.md` exists and lists the asset. If the user changed "Output Directory" in the settings, look there instead. If the file is missing, ask the user for the editor's Output Log (filter `AgentGraphExport` or `LogAgentAutoExport`) before guessing.
 
@@ -149,6 +185,21 @@ When this works, tell the user the following, briefly:
 ## 8. Summary to give the user
 
 End with a short list: what you installed and where, files you changed (`.uproject`, `.gitignore`, instruction files, `.gitmodules`), the build result (succeeded, failed, or skipped), and what is left for the user (commit the changes, open the editor, test the export).
+
+## Stop and report (for agents that cannot ask the user)
+
+If you run as a subagent, or otherwise cannot get an answer, do not guess. Stop at the first point that needs the user and return exactly this:
+
+```
+State: <step number and name, for example "1.4 editor check">
+Project: <absolute path to the .uproject>
+Done so far: <steps completed and files changed, or "nothing changed">
+Blocked on: <what stopped you>
+Question for the user: <one exact question with the options, for example "Close the editor that has MyGame open, then reply 'continue'.">
+Resume at: <the step to continue from>
+```
+
+Do not change anything after the stop. The caller relays the question and resumes you at the named step.
 
 ## Uninstall
 
