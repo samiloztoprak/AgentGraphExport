@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>__TITLE__</title>
+<style>
+/* Unreal-editor look: graphite ground, pin colours as Unreal uses them, orange for "do this".
+   The graph is drawn by the script below; layout is automatic (dagre), not the editor's positions. */
+:root{color-scheme:dark;--bg:#1b1c1e;--grid:#232427;--panel:#2a2b2f;--edge:#3a3c41;--ink:#e8e8ea;--mute:#a3a5ab;--acc:#ff8a1f;--done:#6fd36f;
+--exec:#ffffff;--vec:#f7c63b;--real:#9fe33c;--int:#1fe0a8;--xf:#ff7a1c;--quat:#9fb3ff;--rot:#8ea6ff;--key:#4f8fff;--enum:#2fb8a6;--bool:#e04545;--name:#c88cff;--str:#ff5ed0;--obj:#3ba7ff;--pose:#ffffff;--any:#8a8a8a}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Roboto,"Segoe UI",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1280px;margin:0 auto}
+h1{font-size:clamp(26px,4vw,42px);line-height:1.1;letter-spacing:-.02em;margin:0 0 10px;font-weight:700;overflow-wrap:anywhere}
+h2{font-size:22px;line-height:1.2;margin:0;font-weight:700}
+h3{font-size:15px;margin:0 0 8px;color:var(--mute);font-weight:500}
+.lead{color:var(--mute);max-width:70ch;margin:0}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:24px;align-items:end}
+.prog{background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:14px 16px}
+.prog b{font-size:28px}
+.bar{height:8px;background:#111;border-radius:4px;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--done);width:0;transition:width .3s}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:18px;font-size:14px;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.step{border-top:1px solid var(--edge)}
+.shead{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}
+.num{font:700 15px Roboto,sans-serif;color:#111;background:var(--acc);border-radius:50%;width:30px;height:30px;display:inline-grid;place-items:center;flex:none}
+.step.ok .num{background:var(--done)}
+.why{color:var(--mute);margin:0 0 14px;max-width:72ch}
+.btn{background:none;border:1px solid var(--edge);color:var(--mute);border-radius:6px;padding:6px 12px;font:14px Roboto,"Segoe UI",sans-serif;cursor:pointer;min-height:36px}
+.btn:hover{color:#fff;border-color:#888}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px;align-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--panel);border:1px solid var(--edge);color:var(--ink);border-radius:14px;padding:3px 12px;font:13px Roboto,"Segoe UI",sans-serif;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip:hover{border-color:var(--acc)}
+/* canvas */
+.gv{position:relative;overflow:hidden;border:1px solid var(--edge);border-radius:8px;background-color:var(--grid);background-image:linear-gradient(#2c2d31 1px,transparent 1px),linear-gradient(90deg,#2c2d31 1px,transparent 1px);background-size:24px 24px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.gv.main{height:clamp(420px,78vh,840px)}
+.gv.panning{cursor:grabbing}
+.world{position:absolute;left:0;top:0;transform-origin:0 0}
+.wires{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+path.w{fill:none;stroke:currentColor;stroke-width:2.4;opacity:.9}
+path.w.dash{stroke-dasharray:7 5}
+path.w.hi{stroke-width:5;opacity:1;filter:drop-shadow(0 0 4px #fff8)}
+.gv.hov path.w:not(.hi){opacity:.18}
+.ctl{position:absolute;right:8px;top:8px;display:flex;gap:6px;z-index:20}
+.ctl button{width:34px;height:34px;border-radius:6px;border:1px solid var(--edge);background:#141517e6;color:var(--ink);font:600 18px/1 Roboto,sans-serif;cursor:pointer;padding:0}
+.ctl button.wide{width:auto;padding:0 10px;font-size:13px;font-weight:500}
+.ctl button:hover{border-color:#999}
+.hint{position:absolute;left:10px;bottom:8px;font-size:12px;color:#7d8087;pointer-events:none}
+/* nodes */
+.node{position:absolute;width:max-content;min-width:170px;max-width:360px;background:#141517ee;border:1px solid #000;border-radius:7px;box-shadow:0 2px 0 #0006;font-size:14px;cursor:grab;touch-action:none}
+.node.drag{cursor:grabbing;z-index:5;outline:2px solid var(--acc)}
+.node .hd{padding:5px 10px;border-radius:6px 6px 0 0;font-weight:500;color:#fff;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.node .hd .tt{overflow-wrap:anywhere}
+.node .hd small{color:#ffffffb0;font-weight:400;text-align:right;overflow-wrap:anywhere}
+.node .sid{font:11px 'Roboto Mono',Consolas,monospace;color:#ffffff80}
+.k-exec .hd,.k-call .hd{background:linear-gradient(90deg,#1f4f9c,#1a2f55)}
+.k-call .hd{background:linear-gradient(90deg,#5a3a9c,#2c1f55)}
+.k-set .hd{background:linear-gradient(90deg,#1f7f9c,#16404f)}
+.k-pure .hd{background:linear-gradient(90deg,#2f6f3a,#1e3a24)}
+.k-event .hd{background:linear-gradient(90deg,#9c1f1f,#4d1414)}
+.k-anim .hd{background:linear-gradient(90deg,#3d6e2a,#22381b)}
+.k-sink .hd{background:linear-gradient(90deg,#9c6a1f,#4d3414)}
+.k-cache .hd{background:linear-gradient(90deg,#6a5a3a,#352d1c)}
+.k-comment{background:#3a3520ee;border-color:#6d6330}.k-comment .hd{background:linear-gradient(90deg,#6d6330,#3a3520)}
+.k-raw{border-color:#c33}.k-raw .hd{background:linear-gradient(90deg,#8a2a2a,#401414)}
+.rawtxt{padding:6px 10px 8px;font:12px/1.4 'Roboto Mono',Consolas,monospace;color:#ddd;white-space:pre-wrap;overflow-wrap:anywhere;max-width:340px}
+.node .bd{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:6px 0 8px}
+.node .col{display:flex;flex-direction:column}
+.pin{height:26px;display:flex;align-items:center;gap:7px;padding:0 10px;font:13px 'Roboto Mono',Consolas,monospace;white-space:nowrap}
+.out .pin{justify-content:flex-end}
+.dot{width:11px;height:11px;border-radius:50%;border:2px solid currentColor;flex:none;display:inline-block}
+.dot.on{background:currentColor}
+.dot.exec{border-radius:2px;width:12px;height:12px;clip-path:polygon(0 0,60% 0,100% 50%,60% 100%,0 100%)}
+.val{background:#0b0b0c;border:1px solid #444;border-radius:3px;padding:0 6px;color:#ddd;font-size:12px;line-height:18px;max-width:130px;overflow:hidden;text-overflow:ellipsis}
+.pin.hi{background:#ffffff1f;border-radius:4px}
+.var{min-width:0;border-radius:14px}
+.var .bd{display:flex;padding:2px 0}
+.var .pin{font-family:Roboto,"Segoe UI",sans-serif;font-weight:500}
+.ghost{opacity:.42}
+.ghost .hd small::after{content:" · önceki adım"}
+.stg{border-top:1px solid #333;padding:4px 10px;font-size:12px;color:#bbb}
+.stg summary{cursor:pointer;outline:none}
+.stg ul{margin:4px 0 2px;padding-left:16px;font:12px 'Roboto Mono',Consolas,monospace;overflow-wrap:anywhere}
+.t-exec{color:var(--exec)}.t-vec{color:var(--vec)}.t-real{color:var(--real)}.t-int{color:var(--int)}.t-xf{color:var(--xf)}.t-quat{color:var(--quat)}.t-rot{color:var(--rot)}.t-key{color:var(--key)}.t-enum{color:var(--enum)}.t-bool{color:var(--bool)}.t-name{color:var(--name)}.t-str{color:var(--str)}.t-obj{color:var(--obj)}.t-pose{color:var(--pose)}.t-any{color:var(--any)}
+/* lesson */
+.cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;margin-top:16px}
+ol.wl,ul.sets{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.wl label,.sets li{display:flex;gap:10px;align-items:flex-start;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:9px 12px;font-size:15px;cursor:pointer}
+.sets li{cursor:default}
+.wl input{width:20px;height:20px;accent-color:var(--done);flex:none;margin-top:2px}
+.wl label:hover{border-color:#777}
+.wl .done{opacity:.55}
+.wl .done .ep{text-decoration:line-through}
+.ep{font-family:'Roboto Mono',Consolas,monospace;font-size:14px;overflow-wrap:anywhere}
+.ep b{font-weight:500;color:#fff}
+.arrow{color:var(--acc);font-weight:700;padding:0 4px}
+.sets li::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--acc);margin-top:8px;flex:none}
+.note{background:#ff8a1f1a;border:1px solid #ff8a1f66;border-radius:6px;padding:10px 14px;margin-top:12px;font-size:15px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+th{color:var(--mute);font-weight:500}
+details.warn{margin-top:14px;background:#3a1f1f;border:1px solid #7a3030;border-radius:6px;padding:8px 12px;font-size:14px}
+details.warn summary{cursor:pointer}
+details.warn pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 'Roboto Mono',Consolas,monospace;margin:8px 0 0}
+@media(max-width:760px){.top,.cols{grid-template-columns:minmax(0,1fr)}.gv.main{height:70vh}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<div class="top">
+<div>
+<h1 id="ttl"></h1>
+<p class="lead" id="lead"></p>
+</div>
+<div class="prog" id="prog" hidden><span>Takılan kablo</span><br><b id="pc">0 / 0</b><div class="bar"><i id="pb"></i></div><button class="btn" id="rs" type="button" style="margin-top:10px">Kutuları sıfırla</button></div>
+</div>
+<div class="legend" id="lg"></div>
+<details class="warn" id="warn" hidden><summary id="warnsum"></summary><pre id="warntxt"></pre></details>
+</div></header>
+
+<main id="steps"></main>
+
+<section class="band step" id="fullsec"><div class="wrap">
+<div class="shead"><h2 id="fulltitle">Grafik</h2></div>
+<p class="why" id="fullwhy"></p>
+<div class="tools"><div class="chips" id="chips"></div></div>
+<div class="gv main" id="main"></div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dagre/0.8.5/dagre.min.js"></script>
+<script type="application/json" id="graph-data">__DATA__</script>
+<script>
+{
+const NS='http://www.w3.org/2000/svg';
+const DATA=JSON.parse(document.getElementById('graph-data').textContent);
+const TYPES={exec:'Execute (yürütme)',vec:'Vector',real:'Float',int:'Integer',xf:'Transform',quat:'Quat',rot:'Rotator',key:'Item (kemik)',enum:'Seçim listesi',bool:'Bool',name:'Name',str:'String',obj:'Object',pose:'Pose',any:'Belirsiz (wildcard)'};
+const NODE={};DATA.nodes.forEach(n=>{NODE[n.id]=n});
+const $=id=>document.getElementById(id);
+const h=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const typeOf=t=>TYPES[t]?t:'any';
+
+/* ---------- node markup ---------- */
+function nodeEl(n,linkedIn,linkedOut,ghost){
+ const el=h('div','node k-'+n.k+(ghost?' ghost':''));el.dataset.id=n.id;
+ const anchors={};
+ if(n.k==='comment'||n.k==='raw'){
+  const hd=h('div','hd');hd.appendChild(h('span','tt',n.k==='raw'?'Çözülemeyen satır':'Yorum'));el.appendChild(hd);
+  el.appendChild(h('div','rawtxt',n.raw||''));return {el,anchors};
+ }
+ const pinRow=(p,side)=>{
+  const [name,t,v,vf]=p,on=(side==='in'?linkedIn:linkedOut).has(n.id+'\u0001'+name);
+  const row=h('div','pin');
+  const dot=h('i','dot t-'+typeOf(t)+(t==='exec'?' exec on':(on?' on':'')));
+  if(side==='in'){row.appendChild(dot);if(!(n.k==='var'))row.appendChild(h('span',null,name));
+   if(v!=null&&!on&&v!==''){const vb=h('span','val',v);if(vf)vb.title=vf;else if(v.length>18)vb.title=v;row.appendChild(vb)}}
+  else{row.appendChild(h('span',null,n.k==='var'?n.t:name));row.appendChild(dot)}
+  return {row,dot};
+ };
+ const mk=(arr,side,col)=>arr.forEach(p=>{const {row,dot}=pinRow(p,side);row.dataset.pin=side+':'+p[0];col.appendChild(row);anchors[side+':'+p[0]]=dot});
+ if(n.k!=='var'){
+  const hd=h('div','hd');hd.appendChild(h('span','tt',n.t));
+  const small=h('small',null,[n.s,n.tag].filter(Boolean).join(' '));
+  if(n.sid){small.appendChild(document.createTextNode(n.s||n.tag?' ':''));small.appendChild(h('span','sid',n.sid))}
+  if(small.textContent||ghost)hd.appendChild(small);
+  el.appendChild(hd);
+ }else el.classList.add('var');
+ const bd=h('div','bd'),ci=h('div','col in'),co=h('div','col out');
+ mk(n.i,'in',ci);mk(n.o,'out',co);
+ if(n.k!=='var')bd.appendChild(ci);
+ bd.appendChild(co);el.appendChild(bd);
+ if(n.st&&n.st.length){
+  const d=h('details','stg'),sm=h('summary',null,'Ayarlar ('+n.st.length+')'),ul=h('ul');
+  n.st.forEach(s=>ul.appendChild(h('li',null,s)));d.appendChild(sm);d.appendChild(ul);el.appendChild(d);
+ }
+ if(n.g){const g=h('div','sid','↳ '+n.g);g.style.padding='0 10px 6px';el.appendChild(g)}
+ return {el,anchors};
+}
+
+/* ---------- layout ---------- */
+function dagreLayout(ids,edges,size){
+ const g=new dagre.graphlib.Graph();
+ g.setGraph({rankdir:'LR',nodesep:26,ranksep:90,marginx:0,marginy:0,ranker:ids.length>350?'longest-path':'network-simplex'});
+ g.setDefaultEdgeLabel(()=>({}));
+ const set=new Set(ids);
+ ids.forEach(id=>g.setNode(id,{width:size[id][0],height:size[id][1]}));
+ edges.forEach(([a,b])=>{if(a!==b&&set.has(a)&&set.has(b))g.setEdge(a,b)});
+ dagre.layout(g);
+ const out={};ids.forEach(id=>{const n=g.node(id);out[id]=[n.x-size[id][0]/2,n.y-size[id][1]/2]});
+ return out;
+}
+function columnLayout(ids,edges,size){
+ const set=new Set(ids),pred={};ids.forEach(i=>{pred[i]=[]});
+ edges.forEach(([a,b])=>{if(a!==b&&set.has(a)&&set.has(b))pred[b].push(a)});
+ const rank={},state={};
+ const rk=id=>{if(rank[id]!=null)return rank[id];if(state[id]===1)return 0;state[id]=1;let r=0;pred[id].forEach(p=>{r=Math.max(r,rk(p)+1)});state[id]=2;rank[id]=r;return r};
+ ids.forEach(rk);
+ const cols=[];ids.forEach(id=>{(cols[rank[id]]=cols[rank[id]]||[]).push(id)});
+ const out={};let x=0;
+ cols.forEach(c=>{if(!c)return;let y=0,w=0;c.forEach(id=>{out[id]=[x,y];y+=size[id][1]+24;w=Math.max(w,size[id][0])});x+=w+90});
+ return out;
+}
+function layoutGroup(ids,edges,size){
+ if(ids.length===0)return {};
+ try{if(window.dagre)return dagreLayout(ids,edges,size)}catch(e){}
+ return columnLayout(ids,edges,size);
+}
+
+/* ---------- view (pan / zoom / drag) ---------- */
+function View(host,ids,ghosts,linkIdx,opt){
+ this.host=host;this.opt=opt||{};this.ids=ids.concat(ghosts);this.ghosts=new Set(ghosts);this.linkIdx=linkIdx;
+ this.pos={};this.anchor={};this.size={};this.els={};this.paths={};this.sc=1;this.tx=0;this.ty=0;this.fitted=false;this.groups={};
+ const linkedIn=new Set(),linkedOut=new Set();
+ linkIdx.forEach(i=>{const l=DATA.links[i];linkedOut.add(l[0]+'\u0001'+l[1]);linkedIn.add(l[2]+'\u0001'+l[3])});
+ this.world=h('div','world');this.svg=document.createElementNS(NS,'svg');this.svg.setAttribute('class','wires');this.world.appendChild(this.svg);
+ host.appendChild(this.world);
+ this.world.style.visibility='hidden';
+ this.ids.forEach(id=>{const r=nodeEl(NODE[id],linkedIn,linkedOut,this.ghosts.has(id));this.els[id]=r.el;this.anchor[id]=r.anchors;this.world.appendChild(r.el)});
+ this.measure();this.layout();this.apply();this.drawAll();this.bind();this.buildCtl();
+ this.world.style.visibility='';
+ if(host.clientWidth>0)this.firstFit();
+ if(window.ResizeObserver)new ResizeObserver(()=>{if(!this.fitted&&host.clientWidth>0)this.firstFit()}).observe(host);
+}
+View.prototype.measure=function(){
+ const ref={};
+ this.ids.forEach(id=>{const e=this.els[id];e.style.left='0px';e.style.top='0px'});
+ this.ids.forEach(id=>{
+  const e=this.els[id],r=e.getBoundingClientRect();this.size[id]=[Math.ceil(r.width),Math.ceil(r.height)];
+  const a={};for(const k in this.anchor[id]){const d=this.anchor[id][k].getBoundingClientRect();a[k]=[d.left+d.width/2-r.left,d.top+d.height/2-r.top]}
+  ref[id]=a;
+ });
+ this.anchor=ref;
+};
+View.prototype.layout=function(){
+ const edges=this.linkIdx.map(i=>[DATA.links[i][0],DATA.links[i][2]]);
+ const groups=new Map();
+ this.ids.forEach(id=>{const g=this.opt.cluster?NODE[id].sec:0;if(!groups.has(g))groups.set(g,[]);groups.get(g).push(id)});
+ const keys=[...groups.keys()].sort((a,b)=>a-b);
+ let y=0;this.groups={};
+ keys.forEach(g=>{
+  const ids=groups.get(g),p=layoutGroup(ids,edges,this.size);
+  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+  ids.forEach(id=>{const q=p[id];minX=Math.min(minX,q[0]);minY=Math.min(minY,q[1]);maxX=Math.max(maxX,q[0]+this.size[id][0]);maxY=Math.max(maxY,q[1]+this.size[id][1])});
+  ids.forEach(id=>{this.pos[id]=[Math.round(p[id][0]-minX),Math.round(p[id][1]-minY+y)]});
+  this.groups[g]=ids;y+=maxY-minY+70;
+ });
+ this.base={};for(const id in this.pos)this.base[id]=this.pos[id].slice();
+ if(this.opt.storeKey){
+  const raw=store.get(this.opt.storeKey);
+  if(raw){try{const s=JSON.parse(raw);for(const id in s)if(this.pos[id])this.pos[id]=s[id]}catch(e){}}
+ }
+};
+View.prototype.apply=function(){this.ids.forEach(id=>{const e=this.els[id];e.style.left=this.pos[id][0]+'px';e.style.top=this.pos[id][1]+'px'})};
+View.prototype.wireD=function(i){
+ const l=DATA.links[i],a=this.pos[l[0]],b=this.pos[l[2]];if(!a||!b)return '';
+ const pa=this.anchor[l[0]]['out:'+l[1]],pb=this.anchor[l[2]]['in:'+l[3]];if(!pa||!pb)return '';
+ const x1=a[0]+pa[0],y1=a[1]+pa[1],x2=b[0]+pb[0],y2=b[1]+pb[1],dx=Math.max(50,Math.abs(x2-x1)*.5);
+ return 'M'+x1+','+y1+' C'+(x1+dx)+','+y1+' '+(x2-dx)+','+y2+' '+x2+','+y2;
+};
+View.prototype.drawAll=function(){
+ this.svg.textContent='';this.byNode={};
+ this.linkIdx.forEach(i=>{
+  const l=DATA.links[i],d=this.wireD(i);if(!d)return;
+  const p=document.createElementNS(NS,'path');p.setAttribute('class','w t-'+typeOf(l[4])+(l[5]?' dash':''));p.setAttribute('d',d);p.dataset.i=i;
+  this.svg.appendChild(p);this.paths[i]=p;
+  [l[0],l[2]].forEach(id=>{(this.byNode[id]=this.byNode[id]||[]).push(i)});
+ });
+};
+View.prototype.redrawNode=function(id){(this.byNode[id]||[]).forEach(i=>{const p=this.paths[i];if(p)p.setAttribute('d',this.wireD(i))})};
+View.prototype.hiNode=function(id,on){
+ this.host.classList.toggle('hov',on);
+ (this.byNode[id]||[]).forEach(i=>this.hiLink(i,on,true));
+};
+View.prototype.hiLink=function(i,on,skipHov){
+ const p=this.paths[i];if(!p)return;p.classList.toggle('hi',on);
+ if(!skipHov)this.host.classList.toggle('hov',on);
+ const l=DATA.links[i];
+ [[l[0],'out:'+l[1]],[l[2],'in:'+l[3]]].forEach(([id,k])=>{const e=this.els[id];if(!e)return;e.querySelectorAll('.pin').forEach(r=>{if(r.dataset.pin===k)r.classList.toggle('hi',on)})});
+};
+View.prototype.transform=function(){
+ this.world.style.transform='translate('+this.tx+'px,'+this.ty+'px) scale('+this.sc+')';
+ const s=24*this.sc;this.host.style.backgroundSize=s+'px '+s+'px';this.host.style.backgroundPosition=this.tx+'px '+this.ty+'px';
+};
+View.prototype.bbox=function(ids){
+ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+ (ids||this.ids).forEach(id=>{const p=this.pos[id],s=this.size[id];if(!p)return;x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]+s[0]);y1=Math.max(y1,p[1]+s[1])});
+ return x0>x1?[0,0,1,1]:[x0,y0,x1-x0,y1-y0];
+};
+View.prototype.fit=function(ids){
+ const W=this.host.clientWidth,H=this.host.clientHeight;if(!W||!H)return;
+ const b=this.bbox(ids),m=24;
+ const sc=Math.max(.05,Math.min((W-2*m)/b[2],(H-2*m)/b[3],this.opt.maxFit||1.2));
+ this.sc=sc;this.tx=(W-b[2]*sc)/2-b[0]*sc;this.ty=(H-b[3]*sc)/2-b[1]*sc;this.transform();
+};
+View.prototype.firstFit=function(){
+ this.fitted=true;
+ if(this.opt.autoHeight){const b=this.bbox();this.host.style.height=Math.max(190,Math.min(b[3]+60,400))+'px'}
+ this.fit();
+};
+View.prototype.zoomAt=function(k,mx,my){
+ const ns=Math.max(.05,Math.min(2.5,this.sc*k)),r=ns/this.sc;
+ this.tx=mx-(mx-this.tx)*r;this.ty=my-(my-this.ty)*r;this.sc=ns;this.transform();
+};
+View.prototype.resetLayout=function(){
+ if(this.opt.storeKey)store.del(this.opt.storeKey);
+ for(const id in this.base)this.pos[id]=this.base[id].slice();
+ this.apply();this.drawAll();this.fit();
+};
+View.prototype.savePos=function(){
+ if(!this.opt.storeKey)return;
+ const o={};for(const id in this.pos)if(this.pos[id][0]!==this.base[id][0]||this.pos[id][1]!==this.base[id][1])o[id]=this.pos[id];
+ store.set(this.opt.storeKey,JSON.stringify(o));
+};
+View.prototype.buildCtl=function(){
+ const c=h('div','ctl'),mk=(t,title,fn,wide)=>{const b=h('button',wide?'wide':null,t);b.type='button';b.title=title;b.setAttribute('aria-label',title);b.addEventListener('click',fn);c.appendChild(b)};
+ const cx=()=>[this.host.clientWidth/2,this.host.clientHeight/2];
+ mk('+','Yakınlaştır',()=>{const m=cx();this.zoomAt(1.25,m[0],m[1])});
+ mk('−','Uzaklaştır',()=>{const m=cx();this.zoomAt(.8,m[0],m[1])});
+ mk('Sığdır','Hepsini sığdır',()=>this.fit(),true);
+ this.host.appendChild(c);
+ if(this.opt.wheelZoom){const hint=h('div','hint','Sürükle: kaydır · Tekerlek: yakınlaştır · Node\'u tutup taşı');this.host.appendChild(hint)}
+ else{const hint=h('div','hint','Ctrl + tekerlek: yakınlaştır');this.host.appendChild(hint)}
+};
+View.prototype.bind=function(){
+ const host=this.host,self=this,ptrs=new Map();let mode=null,node=null,sx=0,sy=0,ox=0,oy=0,pinch=null;
+ host.addEventListener('wheel',e=>{
+  if(!(self.opt.wheelZoom||e.ctrlKey))return;
+  e.preventDefault();const r=host.getBoundingClientRect();
+  self.zoomAt(Math.exp(-e.deltaY*(e.deltaMode===1?0.05:0.0015)),e.clientX-r.left,e.clientY-r.top);
+ },{passive:false});
+ host.addEventListener('pointerdown',e=>{
+  if(e.button!==0&&e.pointerType==='mouse')return;
+  if(e.target.closest('.ctl')||e.target.closest('details'))return;
+  ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  host.setPointerCapture(e.pointerId);
+  if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])};mode='pinch';if(node){node.classList.remove('drag');node=null}return}
+  const nel=e.target.closest('.node');
+  sx=e.clientX;sy=e.clientY;
+  if(nel&&self.els[nel.dataset.id]===nel){mode='node';node=nel;ox=self.pos[nel.dataset.id][0];oy=self.pos[nel.dataset.id][1];nel.classList.add('drag')}
+  else{mode='pan';ox=self.tx;oy=self.ty;host.classList.add('panning')}
+  e.preventDefault();
+ });
+ host.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId))return;
+  const prev=ptrs.get(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  if(mode==='pinch'&&ptrs.size>=2&&pinch){
+   const [a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),r=host.getBoundingClientRect();
+   if(pinch.d>0)self.zoomAt(d/pinch.d,(a[0]+b[0])/2-r.left,(a[1]+b[1])/2-r.top);pinch.d=d;return;
+  }
+  if(mode==='node'&&node){
+   const id=node.dataset.id;self.pos[id]=[ox+(e.clientX-sx)/self.sc,oy+(e.clientY-sy)/self.sc];
+   node.style.left=self.pos[id][0]+'px';node.style.top=self.pos[id][1]+'px';self.redrawNode(id);
+  }else if(mode==='pan'){self.tx=ox+e.clientX-sx;self.ty=oy+e.clientY-sy;self.transform()}
+ });
+ const up=e=>{
+  if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);
+  if(mode==='node'&&node){node.classList.remove('drag');const id=node.dataset.id;self.pos[id]=[Math.round(self.pos[id][0]),Math.round(self.pos[id][1])];self.savePos();node=null}
+  if(ptrs.size<2)pinch=null;
+  if(ptrs.size===0){mode=null;host.classList.remove('panning')}
+  else if(mode==='pinch'&&ptrs.size===1){mode='pan';const p=[...ptrs.values()][0];sx=p[0];sy=p[1];ox=self.tx;oy=self.ty}
+ };
+ host.addEventListener('pointerup',up);host.addEventListener('pointercancel',up);
+ this.ids.forEach(id=>{const e=this.els[id];
+  e.addEventListener('mouseenter',()=>self.hiNode(id,true));e.addEventListener('mouseleave',()=>self.hiNode(id,false));
+ });
+};
+
+/* ---------- page ---------- */
+$('ttl').textContent=DATA.title;
+const nl=DATA.links.length;
+const hasSteps=DATA.steps.length>0;
+$('lead').textContent=(hasSteps
+ ?'Her adımda eklenecek node\'lar, editördeki gibi çizili. Yanındaki listede her satır tek bir kablo: soldaki pini sağdaki pine sürükle, sonra kutuyu işaretle. Turuncu çerçeveli değerleri elle yazacaksın. Soluk node\'lar önceki adımlarda kurduğun node\'lar. '
+ :'Grafik editördeki gibi çizildi; kaydırmak için boş alanı sürükle, yakınlaştırmak için tekerleği kullan. Bir node\'un üstüne gelince ona bağlı kablolar parlar. ')
+ +DATA.nodes.length+' node, '+nl+' kablo. Yerleşim otomatik; editördeki konumlar değil.';
+document.title=DATA.title;
+
+// legend: only the types that occur
+{
+ const used=new Set();DATA.nodes.forEach(n=>{n.i.forEach(p=>used.add(p[1]));n.o.forEach(p=>used.add(p[1]))});
+ const lg=$('lg');Object.keys(TYPES).forEach(t=>{if(!used.has(t))return;const s=h('span');s.appendChild(h('i','dot on t-'+t));s.appendChild(document.createTextNode(TYPES[t]));lg.appendChild(s)});
+}
+if(DATA.raw.length||DATA.problems.length){
+ $('warn').hidden=false;
+ $('warnsum').textContent=(DATA.raw.length?DATA.raw.length+' satır ayrıştırılamadı (ham node olarak gösterildi). ':'')+(DATA.problems.length?DATA.problems.length+' ders uyarısı.':'');
+ $('warntxt').textContent=DATA.problems.concat(DATA.raw).join('\n');
+}
+
+// lesson steps
+const doneKey='gv-done:'+DATA.hash;let done={};try{done=JSON.parse(store.get(doneKey)||'{}')}catch(e){}
+const saveDone=()=>store.set(doneKey,JSON.stringify(done));
+let total=0;const stepViews=[];
+const epLabel=(id,pin)=>{
+ const n=NODE[id],f=h('span');f.appendChild(h('b',null,n.lbl));
+ if(pin&&!(n.k==='var'&&pin==='Value')){f.appendChild(document.createTextNode(' › '+pin))}
+ return f;
+};
+DATA.steps.forEach((s,si)=>{
+ const sec=h('section','band step');sec.id='st'+si;const wrap=h('div','wrap');sec.appendChild(wrap);$('steps').appendChild(sec);
+ const hd=h('div','shead');hd.appendChild(h('span','num',String(si+1)));hd.appendChild(h('h2',null,s.h));wrap.appendChild(hd);
+ if(s.why)wrap.appendChild(h('p','why',s.why));
+ if(s.table==='variables'){
+  const sc=h('div','scroll'),t=h('table'),th=h('thead'),tr=h('tr');['Ad','Tür','Varsayılan'].forEach(x=>tr.appendChild(h('th',null,x)));th.appendChild(tr);t.appendChild(th);
+  const tb=h('tbody');DATA.vars.forEach(v=>{const r=h('tr');[v[0],TYPES[v[1]]||v[1],v[2]||'—'].forEach(x=>r.appendChild(h('td',null,x)));tb.appendChild(r)});
+  if(!DATA.vars.length){const r=h('tr'),c=h('td','','Bu dosyada değişken listesi yok.');r.appendChild(c);tb.appendChild(r)}
+  t.appendChild(tb);sc.appendChild(t);wrap.appendChild(sc);
+ }
+ let view=null;
+ if(s.new.length){
+  const gv=h('div','gv');wrap.appendChild(gv);
+  const cols=h('div','cols'),c1=h('div'),c2=h('div');cols.appendChild(c1);cols.appendChild(c2);wrap.appendChild(cols);
+  c1.appendChild(h('h3',null,'Kablolar (soldakini sağdakine sürükle)'));
+  const ol=h('ol','wl');
+  s.links.forEach((li,j)=>{
+   const l=DATA.links[li],key=si+'-'+j;total++;
+   const lab=h('label',done[key]?'done':'');lab.dataset.i=li;
+   const cb=h('input');cb.type='checkbox';cb.checked=!!done[key];cb.dataset.k=key;
+   const ep=h('span','ep');ep.appendChild(epLabel(l[0],l[1]));ep.appendChild(h('span','arrow','→'));ep.appendChild(epLabel(l[2],l[3]));
+   lab.appendChild(cb);lab.appendChild(ep);const li2=h('li');li2.appendChild(lab);ol.appendChild(li2);
+   lab.addEventListener('mouseenter',()=>view&&view.hiLink(li,true));lab.addEventListener('mouseleave',()=>view&&view.hiLink(li,false));
+   cb.addEventListener('focus',()=>view&&view.hiLink(li,true));cb.addEventListener('blur',()=>view&&view.hiLink(li,false));
+   cb.addEventListener('change',()=>{done[key]=cb.checked;lab.classList.toggle('done',cb.checked);saveDone();prog()});
+  });
+  if(!s.links.length)c1.appendChild(h('p','why','Bu adımda yeni kablo yok.'));
+  c1.appendChild(ol);
+  if(s.set.length){c2.appendChild(h('h3',null,'Elle ayarla'));const ul=h('ul','sets');s.set.forEach(t=>ul.appendChild(h('li',null,t)));c2.appendChild(ul)}
+  if(s.note)c2.appendChild(h('div','note',s.note));
+  view=new View(gv,s.new,s.ghost,s.links,{autoHeight:true,wheelZoom:false,maxFit:1});
+  stepViews.push(view);
+ }else{
+  if(s.set.length){const ul=h('ul','sets');s.set.forEach(t=>ul.appendChild(h('li',null,t)));wrap.appendChild(h('h3',null,'Elle ayarla'));wrap.appendChild(ul)}
+  if(s.note)wrap.appendChild(h('div','note',s.note));
+ }
+});
+function prog(){
+ if(!hasSteps)return;
+ const n=Object.values(done).filter(Boolean).length;
+ $('pc').textContent=n+' / '+total;$('pb').style.width=(total?n/total*100:0)+'%';
+ DATA.steps.forEach((s,si)=>{if(!s.links.length)return;const ok=s.links.every((_,j)=>done[si+'-'+j]);$('st'+si).classList.toggle('ok',ok)});
+}
+if(hasSteps){
+ $('prog').hidden=false;
+ $('rs').addEventListener('click',()=>{done={};saveDone();document.querySelectorAll('.wl input').forEach(x=>{x.checked=false;x.closest('label').classList.remove('done')});prog()});
+ prog();
+ $('fulltitle').textContent='Tam grafik';
+ $('fullwhy').textContent='Bittiğinde grafik böyle görünecek. Node\'ları taşıyabilirsin; yeri bu tarayıcıda hatırlanır.';
+}else{
+ $('fulltitle').textContent=DATA.kind+': '+DATA.name;
+ $('fullwhy').textContent='';$('fullwhy').hidden=true;
+}
+
+// main view with toolbar
+const mainIds=DATA.nodes.map(n=>n.id),allLinks=DATA.links.map((_,i)=>i);
+const main=new View($('main'),mainIds,[],allLinks,{cluster:true,wheelZoom:true,storeKey:'gv-pos:'+DATA.hash,maxFit:1.1});
+{
+ const chips=$('chips');
+ const rs=h('button','btn','Yerleşimi sıfırla');rs.type='button';rs.addEventListener('click',()=>main.resetLayout());chips.appendChild(rs);
+ if(DATA.sections.length>1){
+  const all=h('button','chip','Hepsi');all.type='button';all.addEventListener('click',()=>main.fit());chips.appendChild(all);
+  DATA.sections.forEach((name,si)=>{
+   const ids=main.groups[si];if(!ids||!ids.length)return;
+   const c=h('button','chip',name);c.type='button';c.title=name+' ('+ids.length+' node)';c.addEventListener('click',()=>main.fit(ids));chips.appendChild(c);
+  });
+ }
+}
+}
+</script>
+</body>
+</html>
