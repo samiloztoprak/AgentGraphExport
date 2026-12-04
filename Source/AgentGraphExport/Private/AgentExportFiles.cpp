@@ -6,6 +6,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
 #include "HAL/FileManager.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
@@ -29,6 +30,7 @@ namespace
 	};
 
 	const TCHAR* IndexFileName = TEXT("_index.md");
+	const TCHAR* SourceFileName = TEXT("_source.json");
 
 	bool SaveText(const FString& Text, const FString& File)
 	{
@@ -78,6 +80,33 @@ namespace
 			IFileManager::Get().DeleteDirectory(*Stale, false, true);
 		}
 		return Simple;
+	}
+
+	FIndexEntry MakeIndexEntry(const FAgentAssetSource& Source, const FString& FolderName)
+	{
+		FIndexEntry Entry;
+		Entry.Name = Source.Name;
+		Entry.ClassName = Source.ClassName;
+		Entry.Path = Source.PackagePath;
+		Entry.SummaryRel = FString::Printf(TEXT("Assets/%s/%s/_summary.md"), *AgentExportFiles::SafeName(Source.ClassName), *FolderName);
+		Entry.Line = FString::Printf(TEXT("- [%s](%s) · %s · %s · %s · %s"), *Source.Name, *Entry.SummaryRel, *Source.ClassName,
+			*Source.PackagePath, *Source.Exported, *Source.Stats);
+		return Entry;
+	}
+
+	bool WriteSourceMarker(const FString& Folder, const FAgentAssetSource& Source)
+	{
+		const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetStringField(TEXT("objectPath"), Source.ObjectPath);
+		Json->SetStringField(TEXT("package"), Source.PackagePath);
+		Json->SetStringField(TEXT("name"), Source.Name);
+		Json->SetStringField(TEXT("class"), Source.ClassName);
+		Json->SetStringField(TEXT("exported"), Source.Exported);
+		Json->SetStringField(TEXT("stats"), Source.Stats);
+		FString Text;
+		const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Text);
+		FJsonSerializer::Serialize(Json, Writer);
+		return SaveText(Text, FPaths::Combine(Folder, SourceFileName));
 	}
 
 	FString BreadcrumbFor(const FString& RelPath)
@@ -266,15 +295,92 @@ FString AgentExportFiles::Write(const UObject* Asset, FAgentAssetExport& Export,
 		bOk &= SaveText(Json, FPaths::Combine(Folder, TEXT("asset.json")));
 	}
 
-	FIndexEntry Entry;
-	Entry.Name = Export.Name;
-	Entry.ClassName = Export.ClassName;
-	Entry.Path = Export.PackagePath;
-	Entry.SummaryRel = FString::Printf(TEXT("Assets/%s/%s/_summary.md"), *SafeName(Export.ClassName), *FolderName);
-	Entry.Line = FString::Printf(TEXT("- [%s](%s) · %s · %s · %s · %s"), *Export.Name, *Entry.SummaryRel, *Export.ClassName,
-		*Export.PackagePath, *FDateTime::Now().ToString(TEXT("%Y-%m-%d %H:%M")), *Export.Stats);
+	FAgentAssetSource Source;
+	Source.Name = Export.Name;
+	Source.ClassName = Export.ClassName;
+	Source.PackagePath = Export.PackagePath;
+	Source.ObjectPath = Asset ? Asset->GetPathName() : FString();
+	Source.Exported = FDateTime::Now().ToString(TEXT("%Y-%m-%d %H:%M"));
+	Source.Stats = Export.Stats;
+	bOk &= WriteSourceMarker(Folder, Source);
+
+	const FIndexEntry Entry = MakeIndexEntry(Source, FolderName);
 	Index.Add(Entry.Path, Entry);
 	SaveIndex(RootDir, Index);
 	WriteReadme(RootDir);
 	return bOk ? Folder : FString();
+}
+
+TArray<FString> AgentExportFiles::ListAssetFolders(const FString& RootDir)
+{
+	TArray<FString> Result;
+	IFileManager& Files = IFileManager::Get();
+	const FString AssetsDir = FPaths::Combine(RootDir, TEXT("Assets"));
+	TArray<FString> ClassDirs;
+	Files.FindFiles(ClassDirs, *FPaths::Combine(AssetsDir, TEXT("*")), false, true);
+	for (const FString& ClassDir : ClassDirs)
+	{
+		TArray<FString> Folders;
+		Files.FindFiles(Folders, *FPaths::Combine(AssetsDir, ClassDir, TEXT("*")), false, true);
+		for (const FString& Folder : Folders)
+		{
+			Result.Add(FPaths::Combine(AssetsDir, ClassDir, Folder));
+		}
+	}
+	return Result;
+}
+
+bool AgentExportFiles::ReadSource(const FString& AssetFolder, FAgentAssetSource& OutSource)
+{
+	FString Text;
+	TSharedPtr<FJsonObject> Json;
+	if (FFileHelper::LoadFileToString(Text, *FPaths::Combine(AssetFolder, SourceFileName))
+		&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Json) && Json.IsValid())
+	{
+		OutSource.ObjectPath = Json->GetStringField(TEXT("objectPath"));
+		OutSource.PackagePath = Json->GetStringField(TEXT("package"));
+		OutSource.Name = Json->GetStringField(TEXT("name"));
+		OutSource.ClassName = Json->GetStringField(TEXT("class"));
+		OutSource.Exported = Json->GetStringField(TEXT("exported"));
+		OutSource.Stats = Json->GetStringField(TEXT("stats"));
+		OutSource.bHasMarker = true;
+		return !OutSource.ObjectPath.IsEmpty() && !OutSource.PackagePath.IsEmpty();
+	}
+	// Legacy folder (exported before the marker existed): only the package name is known.
+	OutSource.PackagePath = ReadSummaryPath(FPaths::Combine(AssetFolder, TEXT("_summary.md")));
+	OutSource.Name = FPaths::GetCleanFilename(AssetFolder);
+	OutSource.ClassName = FPaths::GetCleanFilename(FPaths::GetPath(AssetFolder));
+	return OutSource.PackagePath.StartsWith(TEXT("/"));
+}
+
+void AgentExportFiles::RebuildIndex(const FString& RootDir)
+{
+	TMap<FString, FIndexEntry> OldBySummary;
+	for (const TPair<FString, FIndexEntry>& Old : LoadIndex(RootDir))
+	{
+		OldBySummary.Add(Old.Value.SummaryRel, Old.Value);
+	}
+	TMap<FString, FIndexEntry> Entries;
+	for (const FString& Folder : ListAssetFolders(RootDir))
+	{
+		FAgentAssetSource Source;
+		const bool bKnown = ReadSource(Folder, Source);
+		const FString FolderName = FPaths::GetCleanFilename(Folder);
+		FIndexEntry Entry = MakeIndexEntry(Source, FolderName);
+		if (!Source.bHasMarker)
+		{
+			// Keep the old line (it has the real timestamp and stats); otherwise list the folder as it is.
+			if (const FIndexEntry* Old = OldBySummary.Find(Entry.SummaryRel))
+			{
+				Entry = *Old;
+			}
+			else
+			{
+				Entry.Line = FString::Printf(TEXT("- [%s](%s) · %s · %s · unknown · legacy folder"), *Source.Name, *Entry.SummaryRel,
+					*Source.ClassName, bKnown ? *Source.PackagePath : TEXT("(unknown)"));
+			}
+		}
+		Entries.Add(Entry.SummaryRel, Entry);
+	}
+	SaveIndex(RootDir, Entries);
 }

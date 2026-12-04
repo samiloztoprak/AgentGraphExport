@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Şamil Öztoprak. Licensed under the MIT License.
 
 #include "AgentAutoExport.h"
+#include "AgentExportSettings.h"
+#include "AgentExportSync.h"
 #include "AgentGraphExporter.h"
 #include "AgentObjectExporter.h"
 
@@ -29,6 +31,10 @@ namespace AgentGraphExportUI
 		for (UObject* Asset : Assets)
 		{
 			Written += ExportAsset(Asset) ? 1 : 0;
+		}
+		if (GetDefault<UAgentExportSettings>()->bSyncOnExport)
+		{
+			AgentExportSync::Report(AgentExportSync::Run(), false);
 		}
 		const bool bOk = Written > 0 && Written == Requested;
 		FNotificationInfo Info(bOk
@@ -94,10 +100,12 @@ public:
 	{
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FAgentGraphExportModule::RegisterMenus));
 		AutoExport.Startup();
+		Cleanup.Startup();
 	}
 
 	virtual void ShutdownModule() override
 	{
+		Cleanup.Shutdown();
 		AutoExport.Shutdown();
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
@@ -105,11 +113,18 @@ public:
 
 private:
 	FAgentAutoExport AutoExport;
+	FAgentExportCleanup Cleanup;
 
 	void RegisterMenus()
 	{
 		FToolMenuOwnerScoped OwnerScoped(this);
 		UToolMenus* ToolMenus = UToolMenus::Get();
+
+		FToolMenuSection& ToolsSection = ToolMenus->ExtendMenu("LevelEditor.MainMenu.Tools")->FindOrAddSection("AgentGraphExport");
+		ToolsSection.AddMenuEntry("AgentGraphExportSync", LOCTEXT("SyncLabel", "Sync Export (remove orphans)"),
+			LOCTEXT("SyncTooltip", "Delete AgentExport folders of deleted assets and rebuild _index.md. Console: AgentExport.Sync"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+			FToolUIAction(FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext&) { AgentExportSync::Report(AgentExportSync::Run(), true); })));
 
 		// Names follow AssetEditorToolkit: "AssetEditor.<ToolkitFName>.ToolBar".
 		for (const FName MenuName : { FName("AssetEditor.BlueprintEditor.ToolBar"), FName("AssetEditor.AnimationBlueprintEditor.ToolBar") })

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Stale output cleanup: deleting or renaming an asset removes its export folder and index line (Asset Registry `OnAssetRemoved` / `OnAssetRenamed`, delayed check, ignored during the initial scan, redirectors do not count as existing).
+- `_source.json` ownership marker in every asset folder; `_index.md` can be rebuilt from the folders.
+- **Tools > Sync Export (remove orphans)** and console command `AgentExport.Sync`; setting `bSyncOnExport` (default on) runs it after manual exports. Folders without an attributable owner are left alone and logged.
+
 ## 1.0.0
 
 - First public release.

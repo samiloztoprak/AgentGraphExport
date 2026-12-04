@@ -24,6 +24,7 @@ Rules:
 
   Fields in order: name and link, class, package path, `YYYY-MM-DD HH:MM`, stats. Stats are `vars N, graphs N, nodes N` for Blueprints and `properties N, objects N` for other assets.
 - Compare the index timestamp with what the user tells you. If the user says they changed an asset and the export is older, the export is stale. Ask the user to compile the Blueprint or save the asset (both trigger the auto export), or to right-click the asset and choose "Export for AI Agents". Then re-read the files.
+- Each asset folder has `_source.json` (object path, class, export time, stats). It is machine-readable bookkeeping for the plugin; you do not need to read it. Deleted assets are removed from the export automatically; if you still see an entry for an asset that the user says is gone, ask them to run Tools > Sync Export (remove orphans) or the console command `AgentExport.Sync`.
 - If two assets of one class share a name, the folder name is the package path instead of the short name. Always follow the links, do not construct paths.
 
 ## 2. Summary files

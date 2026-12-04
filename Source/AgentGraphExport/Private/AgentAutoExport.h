@@ -31,6 +31,9 @@ public:
 	void Startup();
 	void Shutdown();
 
+	/** Settings path filter (AutoExportPathFilters) applied to a package name. */
+	static bool PassesFilter(const FString& PackageName);
+
 private:
 	void OnAssetOpened(UObject* Asset, IAssetEditorInstance* Instance);
 	void OnBlueprintCompiled(UBlueprint* Blueprint);
@@ -38,7 +41,6 @@ private:
 	void Enqueue(const TWeakObjectPtr<UObject>& Asset);
 	bool Tick(float DeltaTime);
 
-	static bool PassesFilter(const FString& PackageName);
 	static bool IsExportAllowedNow();
 
 	TMap<TWeakObjectPtr<UBlueprint>, FDelegateHandle> BoundBlueprints;

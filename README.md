@@ -126,6 +126,8 @@ Tested with **Unreal Engine 5.7** on Windows. Other versions and platforms are u
 - **Content Browser**: right-click an asset and choose **Export for AI Agents**.
 - **Editor toolbar**: use the **Export for AI Agents** button in the Blueprint and Animation Blueprint editors.
 - **Auto export**: runs on its own when a Blueprint compiles or an asset is saved (see settings).
+- **Stale output cleanup**: deleting or renaming an asset removes its export folder and index line about 2 seconds later (Asset Registry events, only when auto export is on and the asset passes the path filter). A renamed asset is re-exported under its new name on its next save or compile. Fixing up redirectors never deletes output.
+- **Sync**: **Tools > Sync Export (remove orphans)** or the console command `AgentExport.Sync` checks every export folder against the Asset Registry (no asset loading), deletes orphans and rebuilds `_index.md`. Each folder has a `_source.json` ownership marker; old folders without one are resolved from the `Path:` line of `_summary.md`, and folders that cannot be attributed are never deleted (they are listed in the log as warnings).
 
 ## Settings
 
@@ -139,6 +141,7 @@ Tested with **Unreal Engine 5.7** on Windows. Other versions and platforms are u
 | Auto Export On Save | on | Export every other asset type whenever it is saved. |
 | Auto Export Path Filters | empty | Only packages starting with one of these prefixes are auto-exported. Empty means all of `/Game/`. |
 | Show Notification | on | Show a short toast after an automatic export. |
+| Sync On Export | on | After a manual export, run the orphan pass (delete export folders of deleted assets, rebuild `_index.md`). |
 
 Filter entries are trimmed. A leading `/All` is ignored, a leading `/` is added if missing, and a `/Content/` prefix is treated as `/Game/`. Matching is case-insensitive. Example: `/Game/Characters/`. Skipped assets are logged at Verbose level in `LogAgentAutoExport`.
 

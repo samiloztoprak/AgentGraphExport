@@ -39,6 +39,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Auto Export")
 	bool bShowNotification = true;
 
+	/** After a manual export, delete export folders whose asset no longer exists and rebuild _index.md. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Export")
+	bool bSyncOnExport = true;
+
 	/** Resolved export root directory (absolute). */
 	static FString GetOutputRoot();
 };

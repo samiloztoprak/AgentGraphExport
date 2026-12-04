@@ -39,14 +39,39 @@ struct FAgentAssetExport
 	TSharedPtr<FJsonObject> Json;
 };
 
+/** What an asset folder says about its source asset (read back from _source.json, or from the legacy "Path:" line). */
+struct FAgentAssetSource
+{
+	FString Name;
+	FString ClassName;
+	/** Package name, e.g. /Game/Props/BP_Door. */
+	FString PackagePath;
+	/** Object path of the asset, e.g. /Game/Props/BP_Door.BP_Door. Empty for legacy folders without a marker. */
+	FString ObjectPath;
+	FString Exported;
+	FString Stats;
+	/** True when _source.json exists. Legacy folders only know the package name. */
+	bool bHasMarker = false;
+};
+
 /**
  * Output layout under the export root:
- *   _index.md, README.md, Assets/<Class>/<Name>/_summary.md (+ graphs/, statemachines/, data/, asset.json).
+ *   _index.md, README.md, Assets/<Class>/<Name>/_summary.md, _source.json (+ graphs/, statemachines/, data/, asset.json).
+ * _source.json is the ownership marker; _index.md can be rebuilt from the folders alone (RebuildIndex).
  */
 namespace AgentExportFiles
 {
 	/** Writes the asset folder and merges the asset into _index.md. Returns the asset folder or empty on failure. */
 	FString Write(const UObject* Asset, FAgentAssetExport& Export, const FString& RootDir);
+
+	/** Absolute paths of every Assets/<Class>/<Name> folder under the root. */
+	TArray<FString> ListAssetFolders(const FString& RootDir);
+
+	/** Reads the marker of an asset folder; falls back to the summary's Path line. False if the owner is unknown. */
+	bool ReadSource(const FString& AssetFolder, FAgentAssetSource& OutSource);
+
+	/** Rewrites _index.md from the asset folders. Legacy folders keep their old index line; unattributable ones are listed too. */
+	void RebuildIndex(const FString& RootDir);
 
 	/** File system safe name. */
 	FString SafeName(const FString& Name);
