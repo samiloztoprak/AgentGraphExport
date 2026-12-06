@@ -45,6 +45,7 @@ Hiçbir şey kopyalanıp yapıştırılmaz. Ajan yalnızca görevin gerektirdiğ
 - **Tam diziler ve struct'lar**, kısaltma yok.
 - **Class default farkları**: yalnızca üst sınıftan farklı olan değerler.
 - **Control Rig / RigVM** graph'ları.
+- **Niagara System'ler**: emitter yığını metin olarak. Modüller çalışma sırasında, girdiler editördeki sırayla ve `[Kategori]` altında; görünen her girdi sabit, bağlı parametre, iç içe dinamik girdi, anahtarlarıyla curve, veri arayüzü ya da özel HLSL olarak yazılır; renderer'lar ve kullanıcı parametreleri de çıkar. Niagara editörünün kendi yığın modeli üzerinden okunur.
 - Varsayılanlarla reflection farkı alınarak **diğer tüm varlıklar**.
 - Markdown'ın yanında isteğe bağlı **JSON**.
 
@@ -134,6 +135,8 @@ stateDiagram-v2
 - **Content Browser**: bir varlığa sağ tıklayın ve **Export for AI Agents** seçeneğini seçin.
 - **Editör araç çubuğu**: Blueprint ve Animation Blueprint editörlerindeki **Export for AI Agents** düğmesini kullanın.
 - **Otomatik dışa aktarma**: Blueprint derlendiğinde ya da bir varlık kaydedildiğinde kendiliğinden çalışır (ayarlara bakın).
+- **Konsol**: `AgentExport.Export /Game/FX/NS_A /Game/FX/NS_B` verilen varlıkları dışa aktarır (paket yolu, nesne yolu ya da Content Browser "Copy Reference" metni).
+- **Editörsüz**: `UnrealEditor-Cmd.exe <Proje>.uproject -run=AgentGraphExport.AgentExportCommandlet -Assets=/Game/FX/NS_A,/Game/FX/NS_B`. Modül öneki zorunludur. Hiçbir varlığı kaydetmez.
 
 ## Ayarlar
 
@@ -170,6 +173,8 @@ Dışa aktarılan dosyaların sürüm kontrolünde olmasını istemiyorsanız `A
 - RigVM'de Sequence aggregate pin'lerinin exec sırası çözülemeyebilir. Çözülemeyen bağlantılar `data/rigvm_unresolved_links.md` dosyasında listelenir.
 - Yalnızca Windows ve UE 5.7 ile test edildi.
 - Dışa aktarılanlar salt okunur dokümantasyondur. Unreal'a geri aktarılan bir şey yoktur.
+- Niagara: Niagara eklentisi gerekir (UE'de varsayılan açık). Yığın, editörün iç modelleri üzerinden okunur; bunlar motor sürümleri arasında değişebilir. Summary View açık emitter'lar ve stateless (lightweight) emitter'ların okunabilir yığını yoktur, `unresolved` olarak işaretlenir. Curve tangent'ları yazılmaz. Olay işleyiciler, simülasyon aşamaları ve scratch pad modülleri yazıldı ama henüz testle doğrulanmadı. Çözülemeyen girdi atlanmaz, `unresolved (neden)` olarak yazılır.
+- Cascade parçacık sistemleri genel reflection dökümüyle çıkar.
 
 ## Yapay zeka desteği
 

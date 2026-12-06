@@ -4,6 +4,7 @@
 
 #include "AgentExportSettings.h"
 #include "AgentGraphExporter.h"
+#include "AgentNiagaraExporter.h"
 #include "AgentObjectExporter.h"
 
 #include "Containers/Ticker.h"
@@ -12,7 +13,10 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/PackageName.h"
+#include "NiagaraSystem.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
@@ -21,13 +25,82 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAgentAutoExport, Log, All);
 
+namespace
+{
+	FAutoConsoleCommand ExportCommand(
+		TEXT("AgentExport.Export"),
+		TEXT("Export the given assets for AI agents. Usage: AgentExport.Export /Game/Path/AssetA /Game/Path/AssetB.AssetB"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) { AgentExportAction::ExportAssetPaths(Args); }));
+}
+
 bool AgentExportAction::ExportAsset(UObject* Asset)
 {
 	const FString OutputDir = FAgentGraphExporter::GetDefaultOutputDir();
-	const FString Path = Cast<UBlueprint>(Asset)
-		? FAgentGraphExporter::Export(Cast<UBlueprint>(Asset), OutputDir)
-		: FAgentObjectExporter::Export(Asset, OutputDir);
+	FString Path;
+	if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
+	{
+		Path = FAgentGraphExporter::Export(Blueprint, OutputDir);
+	}
+	else if (UNiagaraSystem* System = Cast<UNiagaraSystem>(Asset))
+	{
+		Path = FAgentNiagaraExporter::Export(System, OutputDir);
+	}
+	else
+	{
+		Path = FAgentObjectExporter::Export(Asset, OutputDir);
+	}
 	return !Path.IsEmpty();
+}
+
+FString AgentExportAction::ToAssetObjectPath(const FString& RawPath)
+{
+	// Accepts "/Game/FX/NS_Fire", "/Game/FX/NS_Fire.NS_Fire" and Copy Reference text "/Script/Niagara.NiagaraSystem'/Game/FX/NS_Fire.NS_Fire'".
+	const FString Path = FPackageName::ExportTextPathToObjectPath(RawPath.TrimStartAndEnd());
+	if (Path.IsEmpty() || !FPackageName::IsValidObjectPath(Path))
+	{
+		return FString();
+	}
+	// A package path names its main asset: /Game/FX/NS_Fire -> /Game/FX/NS_Fire.NS_Fire.
+	return FPackageName::ObjectPathToPackageName(Path) == Path ? Path + TEXT(".") + FPackageName::GetShortName(Path) : Path;
+}
+
+TArray<FString> AgentExportAction::CleanPathList(const TArray<FString>& RawPaths)
+{
+	TArray<FString> Paths;
+	for (const FString& RawPath : RawPaths)
+	{
+		const FString Path = RawPath.TrimStartAndEnd();
+		if (!Path.IsEmpty())
+		{
+			Paths.Add(Path);
+		}
+	}
+	return Paths;
+}
+
+int32 AgentExportAction::ExportAssetPaths(const TArray<FString>& Paths)
+{
+	int32 Exported = 0;
+	for (const FString& Path : CleanPathList(Paths))
+	{
+		const FString ObjectPath = ToAssetObjectPath(Path);
+		if (ObjectPath.IsEmpty())
+		{
+			UE_LOG(LogAgentAutoExport, Error, TEXT("Export failed: '%s' is not an asset path"), *Path);
+			continue;
+		}
+		UObject* Asset = LoadObject<UObject>(nullptr, *ObjectPath);
+		if (Asset && ExportAsset(Asset))
+		{
+			++Exported;
+			UE_LOG(LogAgentAutoExport, Display, TEXT("Exported %s"), *ObjectPath);
+		}
+		else
+		{
+			UE_LOG(LogAgentAutoExport, Error, TEXT("Export failed: %s (%s)"), *ObjectPath, Asset ? TEXT("export error") : TEXT("asset not found"));
+		}
+	}
+	return Exported;
 }
 
 void AgentExportAction::ShowExportToast(const FString& AssetName)

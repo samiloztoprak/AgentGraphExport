@@ -14,8 +14,17 @@ class UPackage;
 /** Export of one asset, shared by the menu action and the automatic exports. */
 namespace AgentExportAction
 {
-	/** Blueprints get the graph export, every other asset the generic reflection export. True on success. */
+	/** Blueprints get the graph export, Niagara systems the stack export, every other asset the generic reflection export. True on success. */
 	bool ExportAsset(UObject* Asset);
+
+	/** Object path of an asset given as package path, object path or Copy Reference text; empty if the text is no asset path. */
+	FString ToAssetObjectPath(const FString& RawPath);
+
+	/** Trimmed, non-empty entries of a user supplied path list. */
+	TArray<FString> CleanPathList(const TArray<FString>& RawPaths);
+
+	/** Loads the assets of the non-empty entries (any form ToAssetObjectPath accepts) and exports them. Returns the number exported. */
+	int32 ExportAssetPaths(const TArray<FString>& Paths);
 
 	/** Short toast "AI export: <Name>" (no sound), if enabled in the settings. */
 	void ShowExportToast(const FString& AssetName);

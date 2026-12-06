@@ -258,6 +258,7 @@ namespace
 			"- Start at `_index.md`: one line per exported asset, grouped by class.\n"
 			"- Open the asset's `_summary.md`: header, variables, components, class defaults, contents and references.\n"
 			"- Open only the linked file you need: `graphs/<Graph>.md` (one per graph), `statemachines/<Machine>.md`, `data/*.md`.\n"
+			"- Niagara systems: `_summary.md` has system settings, user parameters, the system stack and one line per emitter; `emitters/<Emitter>.md` has that emitter's full module stack, event handlers and renderers.\n"
 			"- Layout: `Assets/<Class>/<Name>/...`. A name shared by two assets of one class uses the package path as folder name.\n"
 			"- `asset.json` exists only when enabled in Editor Preferences > Plugins > Agent Graph Export.\n"
 			"- Node ids (n1, n2, ...) are local to one graph file. Pure nodes are inlined as expressions.\n"),

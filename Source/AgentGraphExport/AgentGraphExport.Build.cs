@@ -12,7 +12,8 @@ public class AgentGraphExport : ModuleRules
 			"Core", "CoreUObject", "Engine", "Json", "Projects", "DeveloperSettings", "AssetRegistry",
 			"Slate", "SlateCore", "UnrealEd", "ToolMenus", "ContentBrowser",
 			"BlueprintGraph", "AnimGraph", "AnimGraphRuntime",
-			"RigVM", "RigVMDeveloper"
+			"RigVM", "RigVMDeveloper",
+			"Niagara", "NiagaraCore", "NiagaraEditor"
 		});
 	}
 }

@@ -45,6 +45,7 @@ Nothing is copy-pasted, and the agent reads only what the task requires.
 - **Full arrays and structs**, no truncation.
 - **Class-default diffs**: only values that differ from the parent class.
 - **Control Rig / RigVM** graphs.
+- **Niagara Systems**: the emitter stack as text. Modules in execution order, inputs in editor order grouped by `[Category]`, every visible input as a constant, linked parameter, nested dynamic input, curve with keys, data interface or custom HLSL; renderers and user parameters. Read through the Niagara editor's own stack view models.
 - **Any other asset** through a reflection diff against defaults.
 - Optional **JSON** next to the Markdown.
 
@@ -60,6 +61,7 @@ AgentExport/
         graphs/                  one file per graph (event graph, functions, ...)
         statemachines/           state machines with Mermaid diagrams
         data/                    other data, e.g. rigvm_unresolved_links.md
+        emitters/                Niagara Systems: one file per emitter (properties, module stack, renderers)
 ```
 
 The default location is `<Project>/AgentExport`. You can change it in the settings.
@@ -127,6 +129,8 @@ Tested with **Unreal Engine 5.7** on Windows. Other versions and platforms are u
 - **Editor toolbar**: use the **Export for AI Agents** button in the Blueprint and Animation Blueprint editors.
 - **Auto export**: runs on its own when a Blueprint compiles or an asset is saved (see settings).
 - **Stale output cleanup**: deleting or renaming an asset removes its export folder and index line about 2 seconds later (Asset Registry events, only when auto export is on and the asset passes the path filter). A renamed asset is re-exported under its new name on its next save or compile. Fixing up redirectors never deletes output.
+- **Console**: `AgentExport.Export /Game/FX/NS_A /Game/FX/NS_B` exports the given assets (package paths, object paths or Content Browser "Copy Reference" text).
+- **Headless**: `UnrealEditor-Cmd.exe <Project>.uproject -run=AgentGraphExport.AgentExportCommandlet -Assets=/Game/FX/NS_A,/Game/FX/NS_B`. The module prefix is required. It never saves assets.
 - **Sync**: **Tools > Sync Export (remove orphans)** or the console command `AgentExport.Sync` checks every export folder against the Asset Registry (no asset loading), deletes orphans and rebuilds `_index.md`. Each folder has a `_source.json` ownership marker; old folders without one are resolved from the `Path:` line of `_summary.md`, and folders that cannot be attributed are never deleted (they are listed in the log as warnings).
 
 ## Settings
@@ -163,6 +167,8 @@ You may also want to add `AgentExport/` to your `.gitignore` if you do not want 
 
 - Auto export on compile binds only to Blueprints that were opened in the editor during the current session.
 - For RigVM, the exec order of Sequence aggregate pins may not resolve. Unresolved links are listed in `data/rigvm_unresolved_links.md`.
+- Niagara: requires the Niagara plugin (enabled by default in UE). The stack is read through editor-internal view models, which may change between engine versions. Emitters in Summary View and stateless (lightweight) emitters have no readable stack and are marked `unresolved`. Curve tangents are not written. Event handlers, simulation stages and scratch pad modules are implemented but not covered by tests yet. Inputs that cannot be resolved are written as `unresolved (reason)`, never dropped.
+- Cascade particle systems use the generic reflection export.
 - Tested only on Windows with UE 5.7.
 - The exports are read-only documentation. Nothing is imported back into Unreal.
 
