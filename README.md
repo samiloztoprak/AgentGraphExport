@@ -47,6 +47,10 @@ Nothing is copy-pasted, and the agent reads only what the task requires.
 - **Control Rig / RigVM** graphs.
 - **Niagara Systems**: the emitter stack as text. Modules in execution order, inputs in editor order grouped by `[Category]`, every visible input as a constant, linked parameter, nested dynamic input, curve with keys, data interface or custom HLSL; renderers and user parameters. Read through the Niagara editor's own stack view models.
 - **Any other asset** through a reflection diff against defaults.
+- **Gameplay Cameras in full**: property bags (camera parameters) and instanced structs are written one property per line, never as one cut-off string; overridden and inherited parameters are marked; camera parameters print as a value with their variable or interface parameter name; a camera component lists its effective parameters with the layer each value comes from; enter and exit transitions are listed (or `none`). Read through reflection, no dependency on the GameplayCameras plugin.
+- **Animation timing**: montage and sequence notifies with explicit `Time` and, for states, `Duration` / `EndTime`, sorted by time; blend in/out, auto blend out, slot names and root motion settings are always listed.
+- **Gameplay Cameras in full**: property bags (camera parameters) and instanced structs are written one property per line, never as one cut-off string; overridden and inherited parameters are marked; camera parameters print as a value with their variable or interface parameter name; a camera component lists its effective parameters with the layer each value comes from; enter and exit transitions are listed (or `none`). Read through reflection, no dependency on the GameplayCameras plugin.
+- **Animation timing**: montage and sequence notifies with explicit `Time` and, for states, `Duration` / `EndTime`, sorted by time; blend in/out, auto blend out, slot names and root motion settings are always listed.
 - Optional **JSON** next to the Markdown.
 
 ## Output layout
@@ -130,7 +134,7 @@ Tested with **Unreal Engine 5.7** on Windows. Other versions and platforms are u
 - **Auto export**: runs on its own when a Blueprint compiles or an asset is saved (see settings).
 - **Stale output cleanup**: deleting or renaming an asset removes its export folder and index line about 2 seconds later (Asset Registry events, only when auto export is on and the asset passes the path filter). A renamed asset is re-exported under its new name on its next save or compile. Fixing up redirectors never deletes output.
 - **Console**: `AgentExport.Export /Game/FX/NS_A /Game/FX/NS_B` exports the given assets (package paths, object paths or Content Browser "Copy Reference" text).
-- **Headless**: `UnrealEditor-Cmd.exe <Project>.uproject -run=AgentGraphExport.AgentExportCommandlet -Assets=/Game/FX/NS_A,/Game/FX/NS_B`. The module prefix is required. It never saves assets.
+- **Headless**: `UnrealEditor-Cmd.exe <Project>.uproject -run=AgentGraphExport.AgentExportCommandlet -Assets=/Game/FX/NS_A,/Game/FX/NS_B`. The module prefix is required. It never saves assets. Two shell traps: PowerShell splits `-run=AgentGraphExport.AgentExportCommandlet` at the dot, so quote the whole argument (`"-run=AgentGraphExport.AgentExportCommandlet"`); Git Bash rewrites `/Game/...` into a Windows path, so set `MSYS_NO_PATHCONV=1` first. Git Bash example: `MSYS_NO_PATHCONV=1 UnrealEditor-Cmd.exe "C:\Dev\Proj\Proj.uproject" "-run=AgentGraphExport.AgentExportCommandlet" "-Assets=/Game/A,/Game/B" -unattended -nopause -stdout`.
 - **Sync**: **Tools > Sync Export (remove orphans)** or the console command `AgentExport.Sync` checks every export folder against the Asset Registry (no asset loading), deletes orphans and rebuilds `_index.md`. Each folder has a `_source.json` ownership marker; old folders without one are resolved from the `Path:` line of `_summary.md`, and folders that cannot be attributed are never deleted (they are listed in the log as warnings).
 
 ## Settings
@@ -169,6 +173,8 @@ You may also want to add `AgentExport/` to your `.gitignore` if you do not want 
 - For RigVM, the exec order of Sequence aggregate pins may not resolve. Unresolved links are listed in `data/rigvm_unresolved_links.md`.
 - Niagara: requires the Niagara plugin (enabled by default in UE). The stack is read through editor-internal view models, which may change between engine versions. Emitters in Summary View and stateless (lightweight) emitters have no readable stack and are marked `unresolved`. Curve tangents are not written. Event handlers, simulation stages and scratch pad modules are implemented but not covered by tests yet. Inputs that cannot be resolved are written as `unresolved (reason)`, never dropped.
 - Cascade particle systems use the generic reflection export.
+- Gameplay Cameras: the effective parameter table covers blendable parameters and the layers verified in the engine source (component override, rig node value). Data parameters, values written by gameplay at runtime and Blueprint camera nodes are marked `unresolved` or not covered.
+- Gameplay Cameras: the effective parameter table covers blendable parameters and the layers verified in the engine source (component override, rig node value). Data parameters, values written by gameplay at runtime and Blueprint camera nodes are marked `unresolved` or not covered.
 - Tested only on Windows with UE 5.7.
 - The exports are read-only documentation. Nothing is imported back into Unreal.
 

@@ -204,9 +204,7 @@ namespace
 		{
 			return EscapeNewlines(FAgentObjectDiff::ToCompactText(FAgentObjectDiff::ValueToJson(Property, Value, Default)));
 		}
-		FString Text;
-		Property->ExportText_Direct(Text, Value, nullptr, nullptr, PPF_None);
-		return EscapeNewlines(FAgentObjectDiff::ClampString(Text));
+		return EscapeNewlines(FAgentObjectDiff::ClampString(FAgentObjectDiff::LeafText(Property, Value)));
 	}
 
 	const TCHAR* InterpModeName(ERichCurveInterpMode Mode)

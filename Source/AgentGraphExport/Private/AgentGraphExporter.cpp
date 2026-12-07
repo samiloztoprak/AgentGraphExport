@@ -3,6 +3,7 @@
 #include "AgentGraphExporter.h"
 
 #include "AgentAnimNodeSettings.h"
+#include "AgentCameraSupport.h"
 #include "AgentExportFiles.h"
 #include "AgentExportSettings.h"
 #include "AgentGraphExpression.h"
@@ -125,6 +126,16 @@ namespace
 		return Text;
 	}
 
+	/** Gameplay Cameras: a camera component also lists the value every parameter ends up with and where it comes from. */
+	TSharedRef<FJsonObject> WithEffectiveCameraParameters(const UObject* Component, const TSharedRef<FJsonObject>& Changed)
+	{
+		if (const TSharedPtr<FJsonObject> Table = AgentCameraSupport::BuildEffectiveParameters(Component))
+		{
+			Changed->SetObjectField(TEXT("EffectiveParameters"), Table);
+		}
+		return Changed;
+	}
+
 	TSharedPtr<FJsonObject> MakeComponent(const FString& Name, const UClass* Class, const FString& Parent,
 		const FString& Socket, const FString& Source, const TSharedRef<FJsonObject>& Changed)
 	{
@@ -153,7 +164,8 @@ static void ExportComponents(const UBlueprint* Blueprint, TArray<TSharedPtr<FJso
 			}
 			const UObject* Baseline = Node->ComponentClass->GetDefaultObject(false);
 			Entries.Add(MakeComponent(Node->GetVariableName().ToString(), Node->ComponentClass, Node->ParentComponentOrVariableName.ToString(),
-				Node->AttachToName.ToString(), TEXT("scs"), FAgentObjectDiff::ChangedProperties(Node->ComponentTemplate, Baseline)));
+				Node->AttachToName.ToString(), TEXT("scs"),
+				WithEffectiveCameraParameters(Node->ComponentTemplate, FAgentObjectDiff::ChangedProperties(Node->ComponentTemplate, Baseline))));
 		}
 	}
 	if (UInheritableComponentHandler* Handler = const_cast<UBlueprint*>(Blueprint)->GetInheritableComponentHandler(false))
@@ -164,7 +176,8 @@ static void ExportComponents(const UBlueprint* Blueprint, TArray<TSharedPtr<FJso
 			if (It->ComponentTemplate && Original)
 			{
 				Entries.Add(MakeComponent(It->ComponentKey.GetSCSVariableName().ToString(), Original->GetClass(), FString(), FString(),
-					TEXT("inherited override"), FAgentObjectDiff::ChangedProperties(It->ComponentTemplate, Original)));
+					TEXT("inherited override"),
+					WithEffectiveCameraParameters(It->ComponentTemplate, FAgentObjectDiff::ChangedProperties(It->ComponentTemplate, Original))));
 			}
 		}
 	}
@@ -181,7 +194,7 @@ static void ExportComponents(const UBlueprint* Blueprint, TArray<TSharedPtr<FJso
 			{
 				continue;
 			}
-			const TSharedRef<FJsonObject> Changed = FAgentObjectDiff::ChangedProperties(Component, ParentComponent);
+			const TSharedRef<FJsonObject> Changed = WithEffectiveCameraParameters(Component, FAgentObjectDiff::ChangedProperties(Component, ParentComponent));
 			if (!Changed->Values.IsEmpty())
 			{
 				Entries.Add(MakeComponent(Component->GetName(), Component->GetClass(), FString(), FString(), TEXT("native override"), Changed));

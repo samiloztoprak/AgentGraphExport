@@ -2,9 +2,15 @@
 
 #include "AgentObjectExporter.h"
 
+#include "AgentCameraSupport.h"
 #include "AgentExportFiles.h"
+#include "AgentExportPolicy.h"
 #include "AgentObjectDiff.h"
 
+#include "Animation/AnimNotifies/AnimNotify.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "Animation/AnimSequenceBase.h"
+#include "Animation/AnimTypes.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "EdGraph/EdGraph.h"
@@ -35,6 +41,13 @@ namespace
 	bool IsEditorGraphObject(const UObject* Object)
 	{
 		return Object->IsA<UEdGraph>() || Object->IsA<UEdGraphNode>();
+	}
+
+	/** An empty collection is written as "none" so that "empty" and "not shown" cannot be confused. */
+	TSharedPtr<FJsonValue> ExplicitNone(const TSharedPtr<FJsonValue>& Json)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
+		return Json.IsValid() && Json->TryGetArray(Array) && Array && Array->IsEmpty() ? Str(TEXT("none")) : Json;
 	}
 }
 
@@ -98,11 +111,16 @@ TSharedRef<FJsonObject> FAgentObjectExporter::StructToJson(const UStruct* Struct
 		}
 		const void* Value = Property->ContainerPtrToValuePtr<void>(Data);
 		const void* Default = Defaults ? Property->ContainerPtrToValuePtr<void>(Defaults) : nullptr;
-		if (Default && Property->Identical(Value, Default))
+		if (const TSharedPtr<FJsonValue> Custom = CustomPropertyJson(Struct, Data, Property, State, Depth + 1))
+		{
+			Result->SetField(Property->GetName(), Custom);
+			continue;
+		}
+		if (Default && Property->Identical(Value, Default) && !AgentExportPolicy::ShouldAlwaysShow(Struct, Property))
 		{
 			continue;
 		}
-		if (const TSharedPtr<FJsonValue> Json = PropertyToJson(Property, Value, Default, State, Depth + 1))
+		if (const TSharedPtr<FJsonValue> Json = ExplicitNone(PropertyToJson(Property, Value, Default, State, Depth + 1)))
 		{
 			Result->SetField(Property->GetName(), Json);
 		}
@@ -129,7 +147,7 @@ TSharedPtr<FJsonValue> FAgentObjectExporter::PropertyToJson(const FProperty* Pro
 	}
 	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
-		if (!NeedsExpansion(Property))
+		if (FAgentObjectDiff::HasSpecialStructExport(StructProperty->Struct) || !NeedsExpansion(Property))
 		{
 			return FAgentObjectDiff::ValueToJson(Property, Value, Default);
 		}
@@ -204,6 +222,59 @@ TSharedPtr<FJsonValue> FAgentObjectExporter::PropertyToJson(const FProperty* Pro
 	return FAgentObjectDiff::ValueToJson(Property, Value, Default);
 }
 
+TSharedPtr<FJsonValue> FAgentObjectExporter::CustomPropertyJson(const UStruct* Struct, const void* Data, const FProperty* Property, FState& State, int32 Depth)
+{
+	if (Property->GetFName() == TEXT("Notifies") && Struct->IsChildOf(UAnimSequenceBase::StaticClass()))
+	{
+		return NotifiesToJson(static_cast<const UAnimSequenceBase*>(static_cast<const UObject*>(Data)), State, Depth);
+	}
+	return nullptr;
+}
+
+TSharedPtr<FJsonValue> FAgentObjectExporter::NotifiesToJson(const UAnimSequenceBase* Sequence, FState& State, int32 Depth)
+{
+	if (Sequence->Notifies.IsEmpty())
+	{
+		return Str(TEXT("none"));
+	}
+	TArray<int32> Order;
+	for (int32 Index = 0; Index < Sequence->Notifies.Num(); ++Index)
+	{
+		Order.Add(Index);
+	}
+	Order.StableSort([Sequence](int32 A, int32 B) { return Sequence->Notifies[A].GetTriggerTime() < Sequence->Notifies[B].GetTriggerTime(); });
+
+	TArray<TSharedPtr<FJsonValue>> Entries;
+	for (const int32 Index : Order)
+	{
+		const FAnimNotifyEvent& Event = Sequence->Notifies[Index];
+		TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		// Time is the moment the notify fires (link time plus trigger offset), in seconds on this asset's timeline.
+		Entry->SetStringField(TEXT("Time"), FAgentObjectDiff::FormatNumber(Event.GetTriggerTime()));
+		if (Event.NotifyStateClass)
+		{
+			Entry->SetStringField(TEXT("Duration"), FAgentObjectDiff::FormatNumber(Event.GetDuration()));
+			Entry->SetStringField(TEXT("EndTime"), FAgentObjectDiff::FormatNumber(Event.GetEndTriggerTime()));
+		}
+		Entry->SetStringField(TEXT("Name"), Event.NotifyName.ToString());
+		if (Event.Notify)
+		{
+			Entry->SetField(TEXT("Notify"), ObjectToJson(Event.Notify, State, Depth + 1));
+		}
+		if (Event.NotifyStateClass)
+		{
+			Entry->SetField(TEXT("NotifyState"), ObjectToJson(Event.NotifyStateClass, State, Depth + 1));
+		}
+		Entry->SetStringField(TEXT("Track"), FString::FromInt(Event.TrackIndex));
+		if (!FMath::IsNearlyEqual(Event.NotifyTriggerChance, 1.f))
+		{
+			Entry->SetStringField(TEXT("TriggerChance"), FAgentObjectDiff::FormatNumber(Event.NotifyTriggerChance));
+		}
+		Entries.Add(MakeShared<FJsonValueObject>(Entry));
+	}
+	return MakeShared<FJsonValueArray>(Entries);
+}
+
 TSharedPtr<FJsonValue> FAgentObjectExporter::ObjectToJson(const UObject* Object, FState& State, int32 Depth)
 {
 	if (const int32* Existing = State.Ids.Find(Object))
@@ -253,7 +324,10 @@ void FAgentObjectExporter::Render(FString& Markdown, const FString& Name, const 
 		if ((*Object)->TryGetObjectField(TEXT("properties"), Properties))
 		{
 			// Expanded object.
-			Markdown += FString::Printf(TEXT("%s- %s: %s (#%d)\n"), *Pad, *Name, *(*Object)->GetStringField(TEXT("class")), static_cast<int32>((*Object)->GetNumberField(TEXT("id"))));
+			const FString ClassName = (*Object)->GetStringField(TEXT("class"));
+			const FString ObjectName = (*Object)->GetStringField(TEXT("name"));
+			const FString NameSuffix = ObjectName == ClassName ? FString() : FString::Printf(TEXT(", %s"), *ObjectName);
+			Markdown += FString::Printf(TEXT("%s- %s: %s (#%d%s)\n"), *Pad, *Name, *ClassName, static_cast<int32>((*Object)->GetNumberField(TEXT("id"))), *NameSuffix);
 			for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : (*Properties)->Values)
 			{
 				Render(Markdown, Field.Key, Field.Value, Indent + 1);
@@ -287,6 +361,9 @@ FString FAgentObjectExporter::Export(UObject* Asset, const FString& OutputDir)
 	FState State;
 	State.Root = Asset;
 	State.Ids.Add(Asset, 1);
+	// Camera parameters that are driven by a variable or a rig interface parameter name it instead of printing an id.
+	const TMap<uint32, FString> VariableNames = AgentCameraSupport::CollectVariableNames(Asset);
+	FAgentObjectDiff::FVariableNameScope VariableNameScope(VariableNames);
 
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetStringField(TEXT("asset"), Asset->GetName());

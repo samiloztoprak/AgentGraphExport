@@ -47,6 +47,8 @@ Value rendering:
 
 - `- Name = value` for scalars. `- Name: (N)` followed by `[0]`, `[1]`, ... for arrays and sets. `- Name:` followed by indented fields for structs and maps.
 - A struct whose fields all equal their defaults prints as `(defaults)`.
+- Zero, `False` and empty values are written as such (`bLoop = False`, `SegmentIndex = 0`). An empty value is never left blank.
+- A property bag (`FInstancedPropertyBag`, for example camera rig parameters) and an `FInstancedStruct` print one line per contained property, with its name and value. See section 6.
 - Small flat structs (vectors, colors, gameplay tags) print as one line in Unreal's text format.
 - Arrays and structs are printed in full, up to limits: 500 elements per container (`... N more elements not listed (total T)`), 4000 characters per string (`... [truncated, total N chars]`), 200 changed properties per object (`_truncated`), and a maximum nesting depth. A limit marker means data is missing from the export.
 - Newlines inside strings are written as `\n`.
@@ -147,15 +149,51 @@ RigVM Blueprints (Control Rig and similar) keep their logic in RigVM models, not
 - Split outputs print as `Expr.SubPath`.
 - `data/rigvm_unresolved_links.md` lists exec outputs that have links the exporter could not follow, as `<graph> nK.<pin> unresolved link <pin path>`. Known case: Sequence aggregate pins. If an exec output you care about appears there, the execution order after it is **unknown**. Do not guess. Ask the user to open the graph in the editor, or reason only from the data you have.
 
-## 6. Other assets (Data Assets, camera rigs, and so on)
+## 6. Other assets (Data Assets, camera rigs, animations, and so on)
 
 Assets that are not Blueprints are exported by reflection. `## Properties` is either inside `_summary.md` or, when it is longer than 120 lines, in `data/properties.md`.
 
 - Only properties that differ from the class default object are listed. Absence means default. Transient and deprecated properties are skipped.
-- Objects owned by the asset (sub objects such as camera nodes or rig parameters) are expanded in place: `- Name: ClassName (#7)` followed by their changed properties. The same object met again prints `- Name: ref #7`. Objects outside the asset print as a path string. A null reference differing from the default prints `None`.
+- Objects owned by the asset (sub objects such as camera nodes or rig parameters) are expanded in place: `- Name: ClassName (#7)`, or `- Name: ClassName (#7, ObjectName)` when the object name differs from the class name (two `OffsetCameraNode` objects are `OffsetCameraNode_0` and `_1`), followed by their changed properties. The same object met again prints `- Name: ref #7`. Objects outside the asset print as a path string. A null reference differing from the default prints `None`.
 - Arrays print as `- Name: (N)` plus `[i]` entries, maps as a list of `key` / `value` entries.
-- Property names are the Unreal property names (for example `VariableID` on an interface parameter or a binding). The exporter does not interpret them. Read them as written, and check the engine or plugin source for what they mean.
+- Property names are the Unreal property names (for example `VariableID` on an interface parameter or a binding). The exporter does not interpret them, except for the cases below. Read them as written, and check the engine or plugin source for what they mean.
+- **Listed even at their default** (so "default" and "not shown" cannot be confused): a short per-class list in `AgentExportPolicy.cpp`. Animation Montage: `BlendIn`, `BlendOut` (always with `BlendTime` and `BlendOption`), `BlendOutTriggerTime`, `bEnableAutoBlendOut`, and every slot track's `SlotName`. Anim Sequence: `SequenceLength`, `bLoop`, `bEnableRootMotion`, `RootMotionRootLock`, `bForceRootLock`. Gameplay Cameras: `CameraDirector`, `EnterTransitions`, `ExitTransitions` of camera assets and rigs, `RootNode`, a transition's `Conditions` and `Blend`, a blend node's `BlendTime` / `BlendType`. An empty collection prints `none`: `EnterTransitions = none` means the asset has no enter transition.
 - Editor graph data of the asset is skipped. Limits: nesting depth 12, 500 expanded objects, 500 elements per container. Hitting a limit prints `<Name not expanded: limit>` or `_truncated`.
+### Property bags and overrides
+
+A property bag value (Gameplay Cameras `Parameters`, `DefaultParameters`) prints one line per bag property: `- CR_Default_FieldOfView = 72 [override]`. The property name is the bag property name. Nothing is cut except single strings above 4000 characters.
+
+- Bag types that carry a list of overridden property ids (`FInstancedOverridablePropertyBag`: camera asset and camera rig references) get a first line `_overrides = 27 of 50 overridden, the rest is inherited` and every property is marked `[override]` (the id is in the overridden list; this value is used) or `[inherited, not applied]` (not overridden; the stored value is only an old copy and is **not used**: the default of the referenced rig or prefab wins, see `EffectiveParameters`). The raw id list is not printed. Bags without such a list (`DefaultParameters`) have no marker.
+- An `FInstancedStruct` prints its fields (`_struct` names the struct type) or `(none)` when empty.
+
+### Gameplay Cameras
+
+- **Camera parameters** (`FFloatCameraParameter` and the other `...CameraParameter` structs) print as the value: `FieldOfView = 72`. When a variable drives the parameter the link follows: `BoomOffset = (X=-120,Y=50,Z=65) (param "BoomOffset")` for a rig interface parameter, `(variable "Name")` for a camera variable asset, `(variable id N)` when the id cannot be resolved. A camera variable reference (no value of its own, e.g. `EnableCollision`) prints only the link: `param "EnableCollision"`. In a rig's own export the id is resolved through the rig's interface parameters and variable table.
+- **Effective parameters:** a Blueprint component of class `GameplayCameraComponent` has an `EffectiveParameters` list in the summary: `Name = value [source]`. The rule, verified in the engine source: a parameter that is overridden in the component's `CameraReference.Parameters` takes the component's value (`[component override]`); every other parameter reads the value of the rig node that exposes it (`[rig default: <Rig> / <NodeObjectName>.<Property>]`; a node that forwards the parameter to a camera shake prefab says `(prefab parameter of CameraShakeReference)`). The camera asset's `DefaultParameters` bag is a build time snapshot of those node values and is not applied on this path. `unresolved (...)` means the value could not be read; it is never guessed. Values that gameplay code writes at runtime (camera variables, Blueprint camera nodes, a camera director that sets parameters) are not visible in the export.
+- **Transitions:** `EnterTransitions` and `ExitTransitions` list the transitions (`Conditions`, `Blend` with its class, such as a simple or smooth blend, and `BlendTime`). `none` means the asset or rig has none.
+
+### Animation notifies
+
+Montage and sequence `Notifies` are written sorted by time, one entry each:
+
+```
+- Notifies: (2)
+  - [0]:
+    - Time = 0.0001
+    - Duration = 2.030733
+    - EndTime = 2.030833
+    - Name = MotionWarping
+    - NotifyState: AnimNotifyState_MotionWarping (#2, AnimNotifyState_MotionWarping_0)
+    - Track = 0
+  - [1]:
+    - Time = 1.148179
+    - Name = SiloGameplayEvent
+    - Notify: AnimNotify_SiloGameplayEvent (#4, AnimNotify_SiloGameplayEvent_0)
+    - Track = 1
+```
+
+`Time` is when the notify fires, in seconds on the asset's own timeline (link time plus trigger offset). `Duration` and `EndTime` exist only for notify states. `TriggerChance` appears only when it is not 1. The raw link fields (`LinkValue`, `SegmentLength`, `EndLink`, ...) are not printed.
+
 - With the "Write Json" setting on, `asset.json` sits next to the Markdown. It carries the same data as JSON. Prefer the Markdown, the JSON costs more tokens.
 
 ## 7. Pitfalls

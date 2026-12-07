@@ -47,6 +47,8 @@ Hiçbir şey kopyalanıp yapıştırılmaz. Ajan yalnızca görevin gerektirdiğ
 - **Control Rig / RigVM** graph'ları.
 - **Niagara System'ler**: emitter yığını metin olarak. Modüller çalışma sırasında, girdiler editördeki sırayla ve `[Kategori]` altında; görünen her girdi sabit, bağlı parametre, iç içe dinamik girdi, anahtarlarıyla curve, veri arayüzü ya da özel HLSL olarak yazılır; renderer'lar ve kullanıcı parametreleri de çıkar. Niagara editörünün kendi yığın modeli üzerinden okunur.
 - Varsayılanlarla reflection farkı alınarak **diğer tüm varlıklar**.
+- **Gameplay Cameras eksiksiz**: property bag'ler (kamera parametreleri) ve instanced struct'lar tek satırlık kesik dizge yerine özellik başına bir satır yazılır; ezilen ve kalıtılan parametreler işaretlenir; kamera parametreleri değer ve bağlı değişken ya da arayüz parametresi adıyla çıkar; kamera bileşeni her değerin hangi katmandan geldiğini gösteren geçerli (effective) parametre tablosu verir; giriş ve çıkış geçişleri listelenir (yoksa `none`). Reflection ile okunur, GameplayCameras eklentisine bağımlılık yoktur.
+- **Animasyon zamanlaması**: montaj ve sequence notify'ları açık `Time`, notify state için `Duration` / `EndTime` ile zamana göre sıralı; blend in/out, auto blend out, slot adları ve root motion ayarları her zaman listelenir.
 - Markdown'ın yanında isteğe bağlı **JSON**.
 
 ## Çıktı düzeni
@@ -136,7 +138,7 @@ stateDiagram-v2
 - **Editör araç çubuğu**: Blueprint ve Animation Blueprint editörlerindeki **Export for AI Agents** düğmesini kullanın.
 - **Otomatik dışa aktarma**: Blueprint derlendiğinde ya da bir varlık kaydedildiğinde kendiliğinden çalışır (ayarlara bakın).
 - **Konsol**: `AgentExport.Export /Game/FX/NS_A /Game/FX/NS_B` verilen varlıkları dışa aktarır (paket yolu, nesne yolu ya da Content Browser "Copy Reference" metni).
-- **Editörsüz**: `UnrealEditor-Cmd.exe <Proje>.uproject -run=AgentGraphExport.AgentExportCommandlet -Assets=/Game/FX/NS_A,/Game/FX/NS_B`. Modül öneki zorunludur. Hiçbir varlığı kaydetmez.
+- **Editörsüz**: `UnrealEditor-Cmd.exe <Proje>.uproject -run=AgentGraphExport.AgentExportCommandlet -Assets=/Game/FX/NS_A,/Game/FX/NS_B`. Modül öneki zorunludur. Hiçbir varlığı kaydetmez. İki kabuk tuzağı: PowerShell `-run=AgentGraphExport.AgentExportCommandlet` argümanını noktadan böler, bu yüzden argümanın tamamını tırnaklayın (`"-run=AgentGraphExport.AgentExportCommandlet"`); Git Bash `/Game/...` yolunu Windows yoluna çevirir, önce `MSYS_NO_PATHCONV=1` verin. Git Bash örneği: `MSYS_NO_PATHCONV=1 UnrealEditor-Cmd.exe "C:\Dev\Proje\Proje.uproject" "-run=AgentGraphExport.AgentExportCommandlet" "-Assets=/Game/A,/Game/B" -unattended -nopause -stdout`.
 
 ## Ayarlar
 
@@ -175,6 +177,7 @@ Dışa aktarılan dosyaların sürüm kontrolünde olmasını istemiyorsanız `A
 - Dışa aktarılanlar salt okunur dokümantasyondur. Unreal'a geri aktarılan bir şey yoktur.
 - Niagara: Niagara eklentisi gerekir (UE'de varsayılan açık). Yığın, editörün iç modelleri üzerinden okunur; bunlar motor sürümleri arasında değişebilir. Summary View açık emitter'lar ve stateless (lightweight) emitter'ların okunabilir yığını yoktur, `unresolved` olarak işaretlenir. Curve tangent'ları yazılmaz. Olay işleyiciler, simülasyon aşamaları ve scratch pad modülleri yazıldı ama henüz testle doğrulanmadı. Çözülemeyen girdi atlanmaz, `unresolved (neden)` olarak yazılır.
 - Cascade parçacık sistemleri genel reflection dökümüyle çıkar.
+- Gameplay Cameras: geçerli parametre tablosu blendable parametreleri ve motor kaynağında doğrulanan katmanları (bileşen ezmesi, rig düğüm değeri) kapsar. Data parametreleri, oyun kodunun çalışma anında yazdığı değerler ve Blueprint kamera düğümleri `unresolved` işaretlenir ya da kapsanmaz.
 
 ## Yapay zeka desteği
 
