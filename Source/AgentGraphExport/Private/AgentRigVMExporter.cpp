@@ -604,7 +604,7 @@ namespace
 				const FRigVMGraphFunctionHeader& Header = Reference->GetReferencedFunctionHeader();
 				const URigVMFunctionLibrary* Library = Graph->GetDefaultFunctionLibrary();
 				const bool bLocal = Library && Library->FindFunction(Header.Name);
-				OutGraphRef = bLocal ? Header.Name.ToString() : TEXT("external ") + Header.LibraryPointer.HostObject.ToString();
+				OutGraphRef = bLocal ? Header.Name.ToString() : TEXT("external ") + Header.LibraryPointer.GetHostPath().ToString();
 				return TEXT("Call ") + Header.Name.ToString();
 			}
 			return RigSingleLine(Node->GetNodeTitle());
