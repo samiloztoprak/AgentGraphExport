@@ -23,15 +23,16 @@
 
 namespace
 {
-	constexpr int32 RigExprMaxDepth = 24;
-	constexpr int32 RigExprMaxLength = 4096;
+	/** Safety net against data cycles only; reaching it is marked with "<max depth>". */
+	constexpr int32 RigExprMaxDepth = 128;
 	constexpr int32 RigMaxStatements = 4000;
 	/** Repeated pure sub-expressions longer than this are hoisted into named temporaries. */
 	constexpr int32 RigHoistMinLength = 80;
 
 	FString RigClamp(const FString& Text)
 	{
-		return Text.Len() <= RigExprMaxLength ? Text : Text.Left(RigExprMaxLength - 3) + TEXT("...");
+		// Expressions are never cut: exports stay complete so that they remain readable in git history.
+		return Text;
 	}
 
 	/** "0.500000" -> "0.5", "1.000000" -> "1": engine default value strings are noisy. */
@@ -206,7 +207,7 @@ namespace
 			}
 			if (Depth > RigExprMaxDepth)
 			{
-				return TEXT("...");
+				return TEXT("<max depth>");
 			}
 			TArray<FString> Sources;
 			for (const URigVMPin* Source : Pin->GetLinkedSourcePins())
@@ -255,7 +256,7 @@ namespace
 			}
 			if (Depth > RigExprMaxDepth)
 			{
-				return TEXT("...");
+				return TEXT("<max depth>");
 			}
 			const URigVMPin* Root = Pin->GetRootPin();
 			if (Root && Root != Pin)

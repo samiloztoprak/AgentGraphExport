@@ -23,7 +23,6 @@ namespace
 		TEXT("Uniform Sprite Size"), TEXT("Sprite Size"), TEXT("Mesh Scale"), TEXT("Color"), TEXT("Velocity"), TEXT("Velocity Speed")
 	};
 	constexpr int32 MaxKeyValues = 4;
-	constexpr int32 MaxKeyValueLength = 48;
 
 	/** Counters of one export, written to the index line. */
 	struct FNiagaraExportStats
@@ -254,7 +253,7 @@ namespace
 			const FString* Value = FindKeyValue(Groups, KeyName);
 			if (Value && Parts.Num() < MaxKeyValues)
 			{
-				Parts.Add(FString::Printf(TEXT("%s=%s"), KeyName, Value->Len() > MaxKeyValueLength ? *(Value->Left(MaxKeyValueLength) + TEXT("...")) : **Value));
+				Parts.Add(FString::Printf(TEXT("%s=%s"), KeyName, **Value));
 			}
 		}
 		return FString::Join(Parts, TEXT(", "));

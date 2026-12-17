@@ -28,14 +28,14 @@ namespace
 		return MakeShared<FJsonValueString>(Text);
 	}
 
-	/** Marks container elements beyond FAgentObjectExporter::MaxElements explicitly instead of dropping them silently. */
-	void ObjectAppendOverflow(TArray<TSharedPtr<FJsonValue>>& Elements, int32 Total)
-	{
-		if (Total > FAgentObjectExporter::MaxElements)
-		{
-			Elements.Add(Str(FString::Printf(TEXT("... %d more elements not listed (total %d)"), Total - FAgentObjectExporter::MaxElements, Total)));
-		}
-	}
+	/**
+	 * Safety net against runaway nesting only. Object cycles are handled by State.Ids ("ref"),
+	 * so real data is never cut by this; reaching it is marked in the output.
+	 */
+	constexpr int32 ObjectMaxDepth = 64;
+
+	/** Markdown values longer than this are written as a fenced block instead of one list line. */
+	constexpr int32 LongValueLength = 200;
 
 	/** Editor graph data of an asset is noise for a data export. */
 	bool IsEditorGraphObject(const UObject* Object)
@@ -60,7 +60,7 @@ struct FAgentObjectExporter::FState
 
 bool FAgentObjectExporter::NeedsExpansion(const FProperty* Property, int32 Depth)
 {
-	if (Depth > MaxDepth)
+	if (Depth > ObjectMaxDepth)
 	{
 		return false;
 	}
@@ -97,9 +97,9 @@ bool FAgentObjectExporter::NeedsExpansion(const FProperty* Property, int32 Depth
 TSharedRef<FJsonObject> FAgentObjectExporter::StructToJson(const UStruct* Struct, const void* Data, const void* Defaults, FState& State, int32 Depth)
 {
 	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
-	if (Depth > MaxDepth)
+	if (Depth > ObjectMaxDepth)
 	{
-		Result->SetStringField(TEXT("_truncated"), TEXT("max depth"));
+		Result->SetStringField(TEXT("_max_depth"), TEXT("nesting limit reached, remaining properties not listed"));
 		return Result;
 	}
 	for (TFieldIterator<FProperty> It(Struct); It; ++It)
@@ -167,21 +167,20 @@ TSharedPtr<FJsonValue> FAgentObjectExporter::PropertyToJson(const FProperty* Pro
 	{
 		FScriptArrayHelper Helper(ArrayProperty, Value);
 		TArray<TSharedPtr<FJsonValue>> Elements;
-		for (int32 Index = 0; Index < FMath::Min(Helper.Num(), MaxElements); ++Index)
+		for (int32 Index = 0; Index < Helper.Num(); ++Index)
 		{
 			if (const TSharedPtr<FJsonValue> Element = PropertyToJson(ArrayProperty->Inner, Helper.GetRawPtr(Index), nullptr, State, Depth + 1))
 			{
 				Elements.Add(Element);
 			}
 		}
-		ObjectAppendOverflow(Elements, Helper.Num());
 		return MakeShared<FJsonValueArray>(Elements);
 	}
 	if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
 	{
 		FScriptSetHelper Helper(SetProperty, Value);
 		TArray<TSharedPtr<FJsonValue>> Elements;
-		for (int32 Index = 0; Index < Helper.GetMaxIndex() && Elements.Num() < MaxElements; ++Index)
+		for (int32 Index = 0; Index < Helper.GetMaxIndex(); ++Index)
 		{
 			if (!Helper.IsValidIndex(Index))
 			{
@@ -192,14 +191,13 @@ TSharedPtr<FJsonValue> FAgentObjectExporter::PropertyToJson(const FProperty* Pro
 				Elements.Add(Element);
 			}
 		}
-		ObjectAppendOverflow(Elements, Helper.Num());
 		return MakeShared<FJsonValueArray>(Elements);
 	}
 	if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
 	{
 		FScriptMapHelper Helper(MapProperty, Value);
 		TArray<TSharedPtr<FJsonValue>> Entries;
-		for (int32 Index = 0; Index < Helper.GetMaxIndex() && Entries.Num() < MaxElements; ++Index)
+		for (int32 Index = 0; Index < Helper.GetMaxIndex(); ++Index)
 		{
 			if (!Helper.IsValidIndex(Index))
 			{
@@ -216,7 +214,6 @@ TSharedPtr<FJsonValue> FAgentObjectExporter::PropertyToJson(const FProperty* Pro
 			}
 			Entries.Add(MakeShared<FJsonValueObject>(Entry));
 		}
-		ObjectAppendOverflow(Entries, Helper.Num());
 		return MakeShared<FJsonValueArray>(Entries);
 	}
 	return FAgentObjectDiff::ValueToJson(Property, Value, Default);
@@ -283,9 +280,9 @@ TSharedPtr<FJsonValue> FAgentObjectExporter::ObjectToJson(const UObject* Object,
 		Ref->SetNumberField(TEXT("ref"), *Existing);
 		return MakeShared<FJsonValueObject>(Ref);
 	}
-	if (Depth > MaxDepth || State.Ids.Num() >= MaxObjects)
+	if (Depth > ObjectMaxDepth)
 	{
-		return Str(FString::Printf(TEXT("<%s not expanded: limit>"), *Object->GetName()));
+		return Str(FString::Printf(TEXT("<%s not expanded: nesting limit>"), *Object->GetName()));
 	}
 	const int32 Id = State.Ids.Num() + 1;
 	State.Ids.Add(Object, Id);
@@ -308,6 +305,15 @@ void FAgentObjectExporter::Render(FString& Markdown, const FString& Name, const 
 	FString String;
 	if (Value->TryGetString(String))
 	{
+		if (String.Contains(TEXT("\n")) || String.Len() > LongValueLength)
+		{
+			// Long or multi-line values go into a fenced block below the list item so they stay readable.
+			const FString Fence = String.Contains(TEXT("```")) ? TEXT("~~~~") : TEXT("```");
+			const FString Inner = Pad + TEXT("  ");
+			const FString Body = String.Replace(TEXT("\r"), TEXT("")).Replace(TEXT("\n"), *(TEXT("\n") + Inner));
+			Markdown += FString::Printf(TEXT("%s- %s =\n%s%s\n%s%s\n%s%s\n"), *Pad, *Name, *Inner, *Fence, *Inner, *Body, *Inner, *Fence);
+			return;
+		}
 		Markdown += FString::Printf(TEXT("%s- %s = %s\n"), *Pad, *Name, *String);
 		return;
 	}

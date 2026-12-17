@@ -21,6 +21,9 @@
 
 namespace
 {
+	/** Safety net against data cycles only; real graphs are far shallower. */
+	constexpr int32 ExpressionDepthGuard = 128;
+
 	/** Kismet math operators printed infix; keyed by the function name before the first underscore. */
 	const TCHAR* OperatorFor(const FString& BaseName)
 	{
@@ -87,7 +90,8 @@ bool FAgentGraphExpression::IsNoisePin(const UEdGraphPin* Pin)
 
 FString FAgentGraphExpression::Clamp(const FString& Expression)
 {
-	return Expression.Len() <= MaxExpressionLength ? Expression : Expression.Left(MaxExpressionLength - 3) + TEXT("...");
+	// Expressions are never cut: exports stay complete so that they remain readable in git history.
+	return Expression;
 }
 
 FString FAgentGraphExpression::NodeTitle(const UEdGraphNode* Node)
@@ -186,9 +190,10 @@ FString FAgentGraphExpression::FromOutputPin(const UEdGraphPin* OutputPin, int32
 	{
 		return TEXT("?");
 	}
-	if (Depth > MaxDepth)
+	if (Depth > ExpressionDepthGuard)
 	{
-		return TEXT("...");
+		// Only reached by a data cycle or absurdly deep graphs; marked explicitly, never silent.
+		return TEXT("<max depth>");
 	}
 	if (OutputPin->ParentPin)
 	{

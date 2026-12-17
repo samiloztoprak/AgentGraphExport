@@ -49,11 +49,6 @@
 
 namespace
 {
-	FString Shorten(const FString& Text, int32 MaxLength)
-	{
-		return Text.Len() <= MaxLength ? Text : Text.Left(MaxLength - 3) + TEXT("...");
-	}
-
 	FString PinTypeToString(const FEdGraphPinType& Type)
 	{
 		FString Name = Type.PinCategory.ToString();
@@ -84,13 +79,12 @@ namespace
 		return FString::Printf(TEXT("s%d"), Index);
 	}
 
-	constexpr int32 MaxMermaidLabelLength = 70;
-	constexpr int32 MaxGraphRecursion = 16;
+	constexpr int32 MaxGraphRecursion = 64;
 
 	/** Removes characters that break mermaid state diagram syntax. */
 	FString MermaidLabel(const FString& Text)
 	{
-		FString Out = Shorten(Text, MaxMermaidLabelLength);
+		FString Out = Text;
 		for (const TCHAR* Bad : { TEXT("\r"), TEXT("\n") })
 		{
 			Out.ReplaceInline(Bad, TEXT(" "));

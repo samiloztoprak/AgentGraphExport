@@ -24,6 +24,9 @@ namespace
 	/** Struct fields that are never worth listing. */
 	constexpr EPropertyFlags DiffStructSkippedFlags = CPF_Transient | CPF_Deprecated;
 
+	/** Safety net only: value nesting is finite by type. Reaching it is marked in the output. */
+	constexpr int32 DiffMaxValueDepth = 64;
+
 	TSharedPtr<FJsonValue> DiffString(const FString& Text)
 	{
 		return MakeShared<FJsonValueString>(Text);
@@ -164,14 +167,6 @@ namespace
 		return DiffString(FAgentObjectDiff::ClampString(FAgentObjectDiff::LeafText(Property, Value)));
 	}
 
-	void DiffAppendOverflow(TArray<TSharedPtr<FJsonValue>>& Elements, int32 Total)
-	{
-		if (Total > FAgentObjectDiff::MaxElements)
-		{
-			Elements.Add(DiffString(FString::Printf(TEXT("... %d more elements not listed (total %d)"), Total - FAgentObjectDiff::MaxElements, Total)));
-		}
-	}
-
 	TSharedPtr<FJsonValue> DiffStructFields(const UScriptStruct* Struct, const void* Value, const void* Default, int32 Depth)
 	{
 		FStructOnScope Fallback;
@@ -201,40 +196,39 @@ namespace
 
 	TSharedPtr<FJsonValue> DiffSingleValue(const FProperty* Property, const void* Value, const void* Default, int32 Depth)
 	{
-		if (Depth > FAgentObjectDiff::MaxValueDepth)
+		if (Depth > DiffMaxValueDepth)
 		{
-			return DiffLeaf(Property, Value);
+			// Value nesting is finite by type; this only guards against pathological data and is never silent.
+			return DiffString(TEXT("<max depth> ") + FAgentObjectDiff::LeafText(Property, Value));
 		}
 		if (const FArrayProperty* Array = CastField<FArrayProperty>(Property))
 		{
 			FScriptArrayHelper Helper(Array, Value);
 			TArray<TSharedPtr<FJsonValue>> Elements;
-			for (int32 Index = 0; Index < FMath::Min(Helper.Num(), FAgentObjectDiff::MaxElements); ++Index)
+			for (int32 Index = 0; Index < Helper.Num(); ++Index)
 			{
 				Elements.Add(FAgentObjectDiff::ValueToJson(Array->Inner, Helper.GetRawPtr(Index), nullptr, Depth + 1));
 			}
-			DiffAppendOverflow(Elements, Helper.Num());
 			return MakeShared<FJsonValueArray>(Elements);
 		}
 		if (const FSetProperty* Set = CastField<FSetProperty>(Property))
 		{
 			FScriptSetHelper Helper(Set, Value);
 			TArray<TSharedPtr<FJsonValue>> Elements;
-			for (int32 Index = 0; Index < Helper.GetMaxIndex() && Elements.Num() < FAgentObjectDiff::MaxElements; ++Index)
+			for (int32 Index = 0; Index < Helper.GetMaxIndex(); ++Index)
 			{
 				if (Helper.IsValidIndex(Index))
 				{
 					Elements.Add(FAgentObjectDiff::ValueToJson(Set->ElementProp, Helper.GetElementPtr(Index), nullptr, Depth + 1));
 				}
 			}
-			DiffAppendOverflow(Elements, Helper.Num());
 			return MakeShared<FJsonValueArray>(Elements);
 		}
 		if (const FMapProperty* Map = CastField<FMapProperty>(Property))
 		{
 			FScriptMapHelper Helper(Map, Value);
 			TSharedRef<FJsonObject> Entries = MakeShared<FJsonObject>();
-			for (int32 Index = 0; Index < Helper.GetMaxIndex() && Entries->Values.Num() < FAgentObjectDiff::MaxElements; ++Index)
+			for (int32 Index = 0; Index < Helper.GetMaxIndex(); ++Index)
 			{
 				if (!Helper.IsValidIndex(Index))
 				{
@@ -242,10 +236,6 @@ namespace
 				}
 				const FString Key = FAgentObjectDiff::LeafText(Map->KeyProp, Helper.GetKeyPtr(Index));
 				Entries->SetField(Key, FAgentObjectDiff::ValueToJson(Map->ValueProp, Helper.GetValuePtr(Index), nullptr, Depth + 1));
-			}
-			if (Helper.Num() > FAgentObjectDiff::MaxElements)
-			{
-				Entries->SetStringField(TEXT("..."), FString::Printf(TEXT("%d more entries not listed (total %d)"), Helper.Num() - FAgentObjectDiff::MaxElements, Helper.Num()));
 			}
 			return MakeShared<FJsonValueObject>(Entries);
 		}
@@ -316,8 +306,8 @@ namespace
 
 FString FAgentObjectDiff::ClampString(const FString& Text)
 {
-	return Text.Len() <= MaxStringLength ? Text
-		: Text.Left(MaxStringLength) + FString::Printf(TEXT("... [truncated, total %d chars]"), Text.Len());
+	// Values are never cut: exports stay complete so that they remain readable in git history.
+	return Text;
 }
 
 TSharedPtr<FJsonValue> FAgentObjectDiff::ValueToJson(const FProperty* Property, const void* Value, const void* Default, int32 Depth)
@@ -393,7 +383,6 @@ TSharedRef<FJsonObject> FAgentObjectDiff::ChangedProperties(const UObject* Objec
 		return Result;
 	}
 
-	int32 Count = 0;
 	for (TFieldIterator<FProperty> It(Baseline->GetClass()); It; ++It)
 	{
 		const FProperty* Property = *It;
@@ -404,11 +393,6 @@ TSharedRef<FJsonObject> FAgentObjectDiff::ChangedProperties(const UObject* Objec
 		if (Property->Identical_InContainer(Object, Baseline))
 		{
 			continue;
-		}
-		if (++Count > MaxProperties)
-		{
-			Result->SetStringField(TEXT("_truncated"), FString::Printf(TEXT("more than %d changed properties"), MaxProperties));
-			break;
 		}
 		Result->SetField(Property->GetName(), ValueToJsonInContainer(Property, Object, Baseline));
 	}
